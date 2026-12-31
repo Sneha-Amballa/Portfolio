@@ -13,6 +13,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   // 1. Initialize Fluid Holographic Field
   const field = (typeof window.FluidHolographicField === 'function' && document.getElementById('webgl-canvas')) ? new window.FluidHolographicField('webgl-canvas') : { reveal() {}, scatter() {}, setScrollProgress() {} };
+  const gsapAvailable = typeof window.gsap !== 'undefined';
 
   // 2. Initialize Lenis Smooth Scroll
   let lenis = null;
@@ -200,10 +201,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   // GSAP CINEMATIC SHUTTER BOOT TIMELINE
   // ==========================================================================
-  let masterTl = gsap.timeline();
+  let masterTl = gsapAvailable ? gsap.timeline() : null;
   let introCompleted = false;
 
   function buildCinematicTimeline() {
+    if (!masterTl || !gsapAvailable) return;
     masterTl.clear();
     masterTl = gsap.timeline({
       onComplete: () => {
@@ -324,7 +326,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function skipIntro() {
     if (introCompleted) return;
-    masterTl.progress(1);
+    if (masterTl) masterTl.progress(1);
     if (bootVeil) bootVeil.classList.add('open', 'completed');
     if (editorialFrame) editorialFrame.classList.add('visible');
     field.reveal(0.3);
@@ -344,15 +346,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const pipelineTiers = document.querySelectorAll('.pipeline-tier');
     const thinkingSparkles = document.querySelectorAll('.thinking-sparkle');
 
-    if (homeCatTag) gsap.set(homeCatTag, { opacity: 1, y: 0 });
-    if (homeHeadline) gsap.set(homeHeadline, { opacity: 1, y: 0 });
-    if (thinkingPipeline) gsap.set(thinkingPipeline, { opacity: 1, scale: 1 });
-    if (pipelineTiers.length) gsap.set(pipelineTiers, { opacity: 1, x: 0, yPercent: -50 });
-    if (thinkingSparkles.length) gsap.set(thinkingSparkles, { opacity: 1, scale: 1 });
-    if (homeStatement) gsap.set(homeStatement, { opacity: 1, y: 0 });
-    if (homeSkillPills.length) gsap.set(homeSkillPills, { opacity: 1, y: 0 });
-    if (homeCtaGroup) gsap.set(homeCtaGroup, { opacity: 1, y: 0 });
-    if (homeScrollInd) gsap.set(homeScrollInd, { opacity: 1, y: 0 });
+    if (gsapAvailable) {
+      if (homeCatTag) gsap.set(homeCatTag, { opacity: 1, y: 0 });
+      if (homeHeadline) gsap.set(homeHeadline, { opacity: 1, y: 0 });
+      if (thinkingPipeline) gsap.set(thinkingPipeline, { opacity: 1, scale: 1 });
+      if (pipelineTiers.length) gsap.set(pipelineTiers, { opacity: 1, x: 0, yPercent: -50 });
+      if (thinkingSparkles.length) gsap.set(thinkingSparkles, { opacity: 1, scale: 1 });
+      if (homeStatement) gsap.set(homeStatement, { opacity: 1, y: 0 });
+      if (homeSkillPills.length) gsap.set(homeSkillPills, { opacity: 1, y: 0 });
+      if (homeCtaGroup) gsap.set(homeCtaGroup, { opacity: 1, y: 0 });
+      if (homeScrollInd) gsap.set(homeScrollInd, { opacity: 1, y: 0 });
+    }
     try { sessionStorage.setItem('sneha_boot_done', 'true'); } catch (e) {}
   }
 
@@ -442,6 +446,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Magnetic pull on button
       exploreBtn.addEventListener('mousemove', (e) => {
+        if (!gsapAvailable) return;
         const rect = exploreBtn.getBoundingClientRect();
         const btnCenterX = rect.left + rect.width / 2;
         const btnCenterY = rect.top + rect.height / 2;
@@ -457,13 +462,13 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       exploreBtn.addEventListener('mouseleave', () => {
-        gsap.to(exploreBtn, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)" });
+        if (gsapAvailable) gsap.to(exploreBtn, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)" });
       });
     }
 
     // 2. Subtle 3D Asymmetric Perspective tilt on mousemove
     window.addEventListener('mousemove', (e) => {
-      if (!introCompleted || !heroLayout) return;
+      if (!gsapAvailable || !introCompleted || !heroLayout) return;
       const xPct = (e.clientX / window.innerWidth - 0.5) * 2;
       const yPct = (e.clientY / window.innerHeight - 0.5) * 2;
 
@@ -479,7 +484,38 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   // SCROLL-DRIVEN 3D FLY-THROUGH CHOREOGRAPHY
   // ==========================================================================
-  if (typeof ScrollTrigger !== 'undefined') {
+  if (!gsapAvailable || typeof ScrollTrigger === 'undefined') {
+    const fallbackNavToggle = document.getElementById('navMobileToggle');
+    const fallbackNavLinks = document.getElementById('navLinks');
+
+    if (fallbackNavToggle && fallbackNavLinks) {
+      const closeFallbackNav = () => {
+        fallbackNavLinks.classList.remove('open');
+        fallbackNavToggle.classList.remove('open');
+        fallbackNavToggle.setAttribute('aria-expanded', 'false');
+      };
+
+      fallbackNavToggle.addEventListener('click', () => {
+        const isOpen = fallbackNavLinks.classList.toggle('open');
+        fallbackNavToggle.classList.toggle('open', isOpen);
+        fallbackNavToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+
+      fallbackNavLinks.querySelectorAll('.nav-link').forEach(link => {
+        link.addEventListener('click', closeFallbackNav);
+      });
+      document.addEventListener('click', (e) => {
+        if (!fallbackNavLinks.contains(e.target) && !fallbackNavToggle.contains(e.target)) {
+          closeFallbackNav();
+        }
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeFallbackNav();
+      });
+    }
+  }
+
+  if (gsapAvailable && typeof ScrollTrigger !== 'undefined') {
     gsap.registerPlugin(ScrollTrigger);
 
     // ==========================================================================
@@ -545,7 +581,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       homeExploreBtn.addEventListener('mouseleave', () => {
-        gsap.to(homeExploreBtn, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)" });
+        if (gsapAvailable) gsap.to(homeExploreBtn, { x: 0, y: 0, duration: 0.6, ease: "elastic.out(1, 0.4)" });
       });
 
       homeExploreBtn.addEventListener('click', (e) => {
@@ -607,7 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         sparkle.addEventListener('click', () => {
           playSyntheticClick(1020 + idx * 80, 0.08, 'sine');
-          gsap.fromTo(sparkle, 
+          if (gsapAvailable) gsap.fromTo(sparkle,
             { scale: 1.6, filter: 'drop-shadow(0 0 12px #00ffa3) drop-shadow(0 0 20px #ffffff)' }, 
             { scale: 1, filter: 'drop-shadow(0 0 4px rgba(0, 255, 163, 0.55))', duration: 0.6, ease: "elastic.out(1, 0.4)" }
           );
@@ -2384,7 +2420,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         if (pdfViewerImage) {
           pdfViewerImage.style.display = 'none';
-          pdfViewerImage.src = '';
+          pdfViewerImage.removeAttribute('src');
         }
         if (pdfViewerIframe) {
           pdfViewerIframe.style.display = 'block';
@@ -2423,7 +2459,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pdfViewerIframe.src = 'about:blank';
       }
       if (pdfViewerImage) {
-        pdfViewerImage.src = '';
+        pdfViewerImage.removeAttribute('src');
         pdfViewerImage.style.display = 'none';
       }
 
