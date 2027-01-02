@@ -59,29 +59,49 @@ class ContactMovableGlobe {
     // Viewport and Lifecycle
     this.isVisible = true;
     this.animId = null;
+    this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.reducedMotion = this.motionQuery.matches;
+    this.isPaused = this.reducedMotion;
+    this.toggleRotateBtn = document.getElementById('globeToggleRotateBtn');
+    this.toggleRotateLabel = document.getElementById('globeToggleRotateLabel');
 
     this.init();
   }
 
   init() {
-    // 1. Scene setup
+    // 1. Scene setup — fall back to crisp interactive 2D rotating Earth globe if Three.js/WebGL unavailable
+    if (typeof window.THREE === 'undefined') {
+      this.initCanvas2DFallback();
+      return;
+    }
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance"
+      });
+    } catch {
+      this.initCanvas2DFallback();
+      return;
+    }
+
     this.scene = new THREE.Scene();
 
     // 2. Camera setup
     const rect = this.container.getBoundingClientRect();
-    const aspect = (rect.width || 400) / (rect.height || 360);
+    const initW = Math.max(rect.width, 300);
+    const initH = Math.max(rect.height, 300);
+    const aspect = initW / initH;
     this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 100);
     this.camera.position.set(0, 0, 5.5);
 
-    // 3. Renderer setup
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance"
-    });
-    this.renderer.setSize(rect.width || 400, rect.height || 360);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // 3. Renderer setup (updateStyle=false lets CSS absolute inset fill cleanly with zero ResizeObserver loop)
+    this.renderer = renderer;
+    this.renderer.setSize(initW, initH, false);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
     // 4. Lighting setup
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
@@ -114,12 +134,304 @@ class ContactMovableGlobe {
     // 7. Bind Interactions
     this.bindEvents();
 
-    // 8. Intersection Observer (pause when offscreen)
+    // 8. Render initial frame immediately so globe is never blank on first reveal
+    this.updateHUDCallout();
+    this.renderer.render(this.scene, this.camera);
+
+    // 9. Intersection Observer (pause when offscreen)
     this.setupVisibilityObserver();
 
-    // 9. Start Loop
+    // 10. Start Loop
     this.animate = this.animate.bind(this);
     this.animId = requestAnimationFrame(this.animate);
+  }
+
+  // Interactive 2D Canvas Rotating Earth Globe (guaranteed crisp visible globe even without Three.js/WebGL)
+  initCanvas2DFallback() {
+    this.container.classList.add('globe-2d-mode');
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Offscreen 2048x1024 equirectangular world map texture using the exact continent path
+    const mapCanvas = document.createElement('canvas');
+    mapCanvas.width = 2048;
+    mapCanvas.height = 1024;
+    const mctx = mapCanvas.getContext('2d');
+    mctx.fillStyle = '#041913';
+    mctx.fillRect(0, 0, 2048, 1024);
+
+    // Fine latitude/longitude graticule
+    mctx.strokeStyle = 'rgba(0, 229, 153, 0.14)';
+    mctx.lineWidth = 1.5;
+    for (let y = 128; y < 1024; y += 128) {
+      mctx.beginPath(); mctx.moveTo(0, y); mctx.lineTo(2048, y); mctx.stroke();
+    }
+    for (let x = 128; x < 2048; x += 128) {
+      mctx.beginPath(); mctx.moveTo(x, 0); mctx.lineTo(x, 1024); mctx.stroke();
+    }
+
+    // Real world continents
+    const worldPath = new Path2D(WORLD_MAP_SVG_PATH);
+    mctx.fillStyle = '#0b4231';
+    mctx.fill(worldPath);
+    mctx.strokeStyle = '#00e599';
+    mctx.lineWidth = 2.6;
+    mctx.stroke(worldPath);
+
+    // Subtle city clusters
+    const hubsPx = [
+      [1470.5, 413], [1818, 310], [1024, 220], [602, 280], [328, 297], [1338, 368], [1614, 504]
+    ];
+    hubsPx.forEach(([hx, hy], idx) => {
+      mctx.fillStyle = idx === 0 ? '#00ffa3' : '#38bdf8';
+      mctx.beginPath();
+      mctx.arc(hx, hy, idx === 0 ? 7 : 4, 0, Math.PI * 2);
+      mctx.fill();
+    });
+
+    // Hyderabad starts centered (lon 78.4867 => x = 1470.5 out of 2048)
+    let rotX = 1470.5;
+    const defaultRotX = 1470.5;
+    let dragging = false;
+    let lastX = 0;
+    let velX = 0;
+    let targetRotX = null;
+
+    const resize2D = () => {
+      const rect = this.container.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(rect.width, 280);
+      const h = Math.max(rect.height, 260);
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize2D();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        resize2D();
+        draw(performance.now());
+      });
+      this.resizeObserver.observe(this.container);
+    }
+
+    const draw = (now) => {
+      const w = this.container.clientWidth || 400;
+      const h = this.container.clientHeight || 340;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const isCompact = w < 460;
+      const cx = w / 2;
+      const cy = isCompact ? h * 0.56 : h * 0.54;
+      const r = Math.min(w * (isCompact ? 0.34 : 0.30), h * (isCompact ? 0.32 : 0.35));
+
+      // Ambient mint glow halo behind globe
+      const halo = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, r * 1.48);
+      halo.addColorStop(0, 'rgba(0, 229, 153, 0.24)');
+      halo.addColorStop(0.55, 'rgba(0, 229, 153, 0.08)');
+      halo.addColorStop(1, 'rgba(0, 229, 153, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tilted equatorial orbit rings
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.18);
+      ctx.strokeStyle = 'rgba(0, 229, 153, 0.28)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.32, r * 0.32, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.46, r * 0.42, 0.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Clipped spherical globe projection
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Deep ocean sphere fill
+      const ocean = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.1, cx, cy, r);
+      ocean.addColorStop(0, '#0a3327');
+      ocean.addColorStop(0.65, '#041a13');
+      ocean.addColorStop(1, '#020b08');
+      ctx.fillStyle = ocean;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+      // Draw scrolling equirectangular map centered on rotX
+      const viewW = 1024;
+      const sx = ((rotX - viewW / 2) % 2048 + 2048) % 2048;
+      const drawW = r * 2;
+      const drawH = r * 2;
+      if (sx + viewW <= 2048) {
+        ctx.drawImage(mapCanvas, sx, 0, viewW, 1024, cx - r, cy - r, drawW, drawH);
+      } else {
+        const firstPart = 2048 - sx;
+        const firstDstW = (firstPart / viewW) * drawW;
+        ctx.drawImage(mapCanvas, sx, 0, firstPart, 1024, cx - r, cy - r, firstDstW, drawH);
+        ctx.drawImage(mapCanvas, 0, 0, viewW - firstPart, 1024, cx - r + firstDstW, cy - r, drawW - firstDstW, drawH);
+      }
+
+      // 3D spherical lighting & limb rim
+      const shade = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.34, r * 0.08, cx, cy, r);
+      shade.addColorStop(0, 'rgba(0, 229, 153, 0.14)');
+      shade.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+      shade.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+
+      // Crisp mint atmosphere border ring
+      ctx.strokeStyle = 'rgba(0, 229, 153, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Compute Hyderabad screen X position (wraps seamlessly around globe)
+      let diff = ((defaultRotX - rotX + 1024) % 2048 + 2048) % 2048 - 1024;
+      const lonRad = (diff / 1024) * Math.PI;
+      const latRad = (17.385 * Math.PI) / 180;
+      const hydVisible = Math.cos(lonRad) > -0.15;
+
+      if (hydVisible) {
+        const px = cx + r * Math.cos(latRad) * Math.sin(lonRad);
+        const py = cy - r * Math.sin(latRad) * 0.92;
+        const pulse = this.reducedMotion ? 0.5 : (now * 0.0012) % 1;
+
+        // Expanding radar ring
+        ctx.strokeStyle = `rgba(0, 229, 153, ${(1 - pulse) * 0.85})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(px, py, 5 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Beacon core dot
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#00e599';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Anchor Hyderabad callout cleanly below/beside the top bar so nothing ever overlaps
+        if (this.hudCallout) {
+          this.hudCallout.style.opacity = '1';
+          this.hudCallout.style.pointerEvents = 'auto';
+          if (isCompact) {
+            this.hudCallout.style.left = `${cx}px`;
+            this.hudCallout.style.top = `${Math.max(88, Math.min(h - 90, cy - r - 8))}px`;
+          } else {
+            const offsetRight = Math.min(w - 118, Math.max(165, px + 112));
+            const offsetY = Math.max(118, Math.min(h - 76, py + 12));
+            this.hudCallout.style.left = `${offsetRight}px`;
+            this.hudCallout.style.top = `${offsetY}px`;
+          }
+        }
+      } else if (this.hudCallout) {
+        this.hudCallout.style.opacity = '0';
+        this.hudCallout.style.pointerEvents = 'none';
+      }
+    };
+
+    // Interactions: drag, touch, keyboard, Pause/Resume, Focus Hyderabad
+    this.container.addEventListener('mousedown', (e) => {
+      dragging = true;
+      targetRotX = null;
+      lastX = e.clientX;
+      velX = 0;
+      this.lastInteraction = performance.now();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      rotX -= dx * 2.1;
+      velX = -dx * 2.1;
+      this.lastInteraction = performance.now();
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    this.container.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        dragging = true;
+        targetRotX = null;
+        lastX = e.touches[0].clientX;
+        velX = 0;
+      }
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (!dragging || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - lastX;
+      lastX = e.touches[0].clientX;
+      rotX -= dx * 2.1;
+      velX = -dx * 2.1;
+    }, { passive: true });
+    window.addEventListener('touchend', () => { dragging = false; });
+
+    this.container.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); rotX += 38; targetRotX = null; }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); rotX -= 38; targetRotX = null; }
+      else if (e.key === 'Home' || e.key === 'r' || e.key === 'R') { e.preventDefault(); targetRotX = defaultRotX; }
+      else if (e.key === ' ' && e.target === this.container) {
+        e.preventDefault();
+        this.isPaused = !this.isPaused;
+        this.syncPauseButtonUI();
+      }
+      draw(performance.now());
+    });
+
+    if (this.toggleRotateBtn) {
+      this.syncPauseButtonUI();
+      this.toggleRotateBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.isPaused = !this.isPaused;
+        this.syncPauseButtonUI();
+      });
+    }
+    if (this.focusBtn) {
+      this.focusBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        targetRotX = defaultRotX;
+      });
+    }
+
+    const tick = (now) => {
+      this.animId = requestAnimationFrame(tick);
+      if (targetRotX !== null) {
+        const delta = ((targetRotX - rotX + 1024) % 2048 + 2048) % 2048 - 1024;
+        if (Math.abs(delta) < 1) { rotX = targetRotX; targetRotX = null; }
+        else rotX += delta * 0.12;
+      } else if (!dragging) {
+        rotX += velX;
+        velX *= 0.92;
+        if (!this.isPaused && !this.reducedMotion) {
+          rotX += 0.42;
+        }
+      }
+      draw(now);
+    };
+
+    draw(performance.now());
+    this.animId = requestAnimationFrame(tick);
   }
 
   // Generate crisp procedural/vector equirectangular world continent texture
@@ -521,13 +833,106 @@ class ContactMovableGlobe {
       });
     }
 
+    // Interactive Button: Pause / Resume Auto-Rotation (WCAG 2.2.2)
+    if (this.toggleRotateBtn) {
+      this.syncPauseButtonUI();
+      this.toggleRotateBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.isPaused = !this.isPaused;
+        this.syncPauseButtonUI();
+        if (typeof window.playSyntheticClick === 'function') {
+          window.playSyntheticClick(this.isPaused ? 480 : 680, 0.04, 'sine');
+        }
+      });
+    }
+
+    // Keyboard Alternative for Drag-to-Rotate (WCAG 2.5.7)
+    this.container.addEventListener('keydown', (e) => {
+      const step = 0.14;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this.isTweening = false;
+        this.globeGroup.rotation.y -= step;
+        this.lastInteraction = performance.now();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.isTweening = false;
+        this.globeGroup.rotation.y += step;
+        this.lastInteraction = performance.now();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.isTweening = false;
+        this.globeGroup.rotation.x = Math.max(-1.15, this.globeGroup.rotation.x - step);
+        this.lastInteraction = performance.now();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        this.isTweening = false;
+        this.globeGroup.rotation.x = Math.min(1.15, this.globeGroup.rotation.x + step);
+        this.lastInteraction = performance.now();
+      } else if (e.key === 'Home' || e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        this.focusOnHyderabad();
+      } else if (e.key === ' ' && e.target === this.container) {
+        e.preventDefault();
+        this.isPaused = !this.isPaused;
+        this.syncPauseButtonUI();
+      }
+      this.renderOnceIfReduced();
+    });
+
+    // Live reduced-motion preference listener
+    const handleMotionChange = (e) => {
+      this.reducedMotion = e.matches;
+      this.isPaused = this.reducedMotion;
+      this.syncPauseButtonUI();
+      if (this.reducedMotion) this.renderOnceIfReduced();
+    };
+    if (typeof this.motionQuery.addEventListener === 'function') {
+      this.motionQuery.addEventListener('change', handleMotionChange);
+    } else if (typeof this.motionQuery.addListener === 'function') {
+      this.motionQuery.addListener(handleMotionChange);
+    }
+
     // Double-Click canvas to focus
     this.container.addEventListener('dblclick', () => {
       this.focusOnHyderabad();
     });
 
-    // Resize Observer
-    window.addEventListener('resize', this.onResize.bind(this));
+    // Container-aware ResizeObserver (UI UX Pro Max Three.js guideline)
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    } else {
+      window.addEventListener('resize', this.onResize.bind(this));
+    }
+  }
+
+  syncPauseButtonUI() {
+    if (!this.toggleRotateBtn) return;
+    this.toggleRotateBtn.setAttribute('aria-pressed', this.isPaused ? 'true' : 'false');
+    if (this.toggleRotateLabel) {
+      this.toggleRotateLabel.textContent = this.isPaused ? 'RESUME' : 'PAUSE';
+    }
+    const icon = this.toggleRotateBtn.querySelector('svg');
+    if (icon) {
+      icon.innerHTML = this.isPaused
+        ? '<polygon points="6 4 20 12 6 20 6 4"></polygon>'
+        : '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
+    }
+    const subLabel = this.container.querySelector('.hud-sub-label');
+    if (subLabel) {
+      subLabel.textContent = this.isPaused
+        ? 'ROTATION: PAUSED · DRAG OR ARROWS'
+        : 'ROTATION: ACTIVE · DRAG OR ARROWS';
+    }
+  }
+
+  renderOnceIfReduced() {
+    if (this.reducedMotion && this.renderer && this.scene && this.camera) {
+      this.updateHUDCallout();
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   focusOnHyderabad() {
@@ -554,19 +959,24 @@ class ContactMovableGlobe {
   onResize() {
     if (!this.container || !this.renderer || !this.camera) return;
     const rect = this.container.getBoundingClientRect();
-    const w = rect.width || 400;
-    const h = rect.height || 360;
+    const w = Math.max(rect.width, 280);
+    const h = Math.max(rect.height, 260);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
+    if (this.scene) {
+      this.updateHUDCallout();
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   setupVisibilityObserver() {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
         this.isVisible = entry.isIntersecting;
+        if (this.isVisible) this.onResize();
       });
-    }, { threshold: 0.1 });
+    }, { threshold: 0 });
     observer.observe(this.container);
   }
 
@@ -629,30 +1039,33 @@ class ContactMovableGlobe {
       this.velocity.x *= 0.93;
       this.velocity.y *= 0.93;
 
-      // 3. Gentle Auto-rotation resumption after user idle
-      if (now - this.lastInteraction > 1400) {
+      // 3. Gentle Auto-rotation resumption after user idle (respects Pause & reduced-motion)
+      if (!this.isPaused && !this.reducedMotion && now - this.lastInteraction > 1400) {
         this.globeGroup.rotation.y += this.autoRotateSpeed;
       }
     }
 
-    // 4. Animate Surface Radar Rings at Hyderabad
-    const timeSec = now * 0.001;
-    this.radarRings.forEach(item => {
-      const cycle = (timeSec * 0.65 + item.offset) % 1;
-      const scale = 0.2 + cycle * 5.5;
-      item.mesh.scale.set(scale, scale, 1);
-      item.mesh.material.opacity = Math.max(0, (1 - cycle) * 0.85);
-    });
+    // 4. Animate Surface Radar Rings at Hyderabad (static under reduced motion)
+    if (!this.reducedMotion) {
+      const timeSec = now * 0.001;
+      this.radarRings.forEach(item => {
+        const cycle = (timeSec * 0.65 + item.offset) % 1;
+        const scale = 0.2 + cycle * 5.5;
+        item.mesh.scale.set(scale, scale, 1);
+        item.mesh.material.opacity = Math.max(0, (1 - cycle) * 0.85);
+      });
 
-    // 5. Animate Traveling Photon Pulses on Global Arcs
-    this.photonPulses.forEach(pulse => {
-      pulse.progress = (pulse.progress + pulse.speed) % 1;
-      const pt = pulse.curve.getPoint(pulse.progress);
-      pulse.mesh.position.copy(pt);
-      // Pulse scale oscillation
-      const s = 0.8 + Math.sin(timeSec * 8 + pulse.progress * 10) * 0.25;
-      pulse.mesh.scale.set(s, s, s);
-    });
+      // 5. Animate Traveling Photon Pulses on Global Arcs
+      if (!this.isPaused) {
+        this.photonPulses.forEach(pulse => {
+          pulse.progress = (pulse.progress + pulse.speed) % 1;
+          const pt = pulse.curve.getPoint(pulse.progress);
+          pulse.mesh.position.copy(pt);
+          const s = 0.8 + Math.sin(timeSec * 8 + pulse.progress * 10) * 0.25;
+          pulse.mesh.scale.set(s, s, s);
+        });
+      }
+    }
 
     // 6. Update Floating HUD Callout position
     this.updateHUDCallout();

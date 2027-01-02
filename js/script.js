@@ -90,8 +90,11 @@ document.addEventListener('DOMContentLoaded', () => {
       clockTime.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     }
   }
-  updateWorldClock();
-  setInterval(updateWorldClock, 1000);
+  // Only run world clock interval if element exists in DOM
+  if (clockTime) {
+    updateWorldClock();
+    setInterval(updateWorldClock, 1000);
+  }
 
   // ==========================================================================
   // SYNTHESIZED WEB AUDIO API SOUNDSCAPE
@@ -393,35 +396,45 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ==========================================================================
-  // CUSTOM CURSOR & MAGNETIC BEHAVIOR
+  // CUSTOM CURSOR & MAGNETIC BEHAVIOR (Desktop fine pointer + motion allowed)
   // ==========================================================================
-  let mouseX = window.innerWidth / 2;
-  let mouseY = window.innerHeight / 2;
-  let cursorX = mouseX;
-  let cursorY = mouseY;
+  const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+  let mouseX = -100;
+  let mouseY = -100;
+  let cursorX = -100;
+  let cursorY = -100;
+  let cursorActivated = false;
 
-  window.addEventListener('mousemove', (e) => {
-    mouseX = e.clientX;
-    mouseY = e.clientY;
-
-    if (cursorDot) {
+  if (hasFinePointer && !globalReducedMotion && cursorDot && cursorRing) {
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      if (!cursorActivated) {
+        cursorActivated = true;
+        cursorX = mouseX;
+        cursorY = mouseY;
+        document.body.classList.add('cursor-active');
+      }
       cursorDot.style.left = `${mouseX}px`;
       cursorDot.style.top = `${mouseY}px`;
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', () => {
+      document.body.classList.remove('cursor-active');
+    });
+
+    function renderCursor() {
+      if (cursorActivated) {
+        cursorX += (mouseX - cursorX) * 0.16;
+        cursorY += (mouseY - cursorY) * 0.16;
+        cursorRing.style.left = `${cursorX}px`;
+        cursorRing.style.top = `${cursorY}px`;
+      }
+      requestAnimationFrame(renderCursor);
     }
-  });
-
-  function renderCursor() {
-    cursorX += (mouseX - cursorX) * 0.16;
-    cursorY += (mouseY - cursorY) * 0.16;
-
-    if (cursorRing) {
-      cursorRing.style.left = `${cursorX}px`;
-      cursorRing.style.top = `${cursorY}px`;
-    }
-
     requestAnimationFrame(renderCursor);
   }
-  renderCursor();
 
   // Hover states for cursor expansion
   const interactiveTargets = document.querySelectorAll('button, a, .char, .spec-card');
@@ -485,38 +498,46 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   // SCROLL-DRIVEN 3D FLY-THROUGH CHOREOGRAPHY
   // ==========================================================================
-  if (!gsapAvailable || typeof ScrollTrigger === 'undefined') {
-    const fallbackNavToggle = document.getElementById('navMobileToggle');
-    const fallbackNavLinks = document.getElementById('navLinks');
-
-    if (fallbackNavToggle && fallbackNavLinks) {
-      const closeFallbackNav = () => {
-        fallbackNavLinks.classList.remove('open');
-        fallbackNavToggle.classList.remove('open');
-        fallbackNavToggle.setAttribute('aria-expanded', 'false');
+  // ==========================================================================
+  // RESILIENT GSAP/SCROLLTRIGGER FALLBACK SHIM
+  // Ensures filters, modals, focus trapping & form validation work even if CDN is blocked
+  // ==========================================================================
+  if (!gsapAvailable || typeof window.ScrollTrigger === 'undefined') {
+    const chain = () => tlShim;
+    const tlShim = {
+      from: chain, fromTo: chain, to: chain, set: chain, add: chain,
+      call: (fn) => { if (typeof fn === 'function') fn(); return tlShim; },
+      kill: () => {}
+    };
+    if (!window.gsap) {
+      window.gsap = {
+        registerPlugin: () => {},
+        timeline: () => tlShim,
+        from: () => tlShim,
+        fromTo: () => tlShim,
+        to: (el, vars) => {
+          if (vars && typeof vars.onComplete === 'function') vars.onComplete();
+          return tlShim;
+        },
+        set: () => tlShim,
+        quickTo: () => () => {}
       };
-
-      fallbackNavToggle.addEventListener('click', () => {
-        const isOpen = fallbackNavLinks.classList.toggle('open');
-        fallbackNavToggle.classList.toggle('open', isOpen);
-        fallbackNavToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-      });
-
-      fallbackNavLinks.querySelectorAll('.nav-link').forEach(link => {
-        link.addEventListener('click', closeFallbackNav);
-      });
-      document.addEventListener('click', (e) => {
-        if (!fallbackNavLinks.contains(e.target) && !fallbackNavToggle.contains(e.target)) {
-          closeFallbackNav();
-        }
-      });
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeFallbackNav();
-      });
+    }
+    if (typeof window.ScrollTrigger === 'undefined') {
+      window.ScrollTrigger = {
+        create: (cfg) => {
+          if (cfg && typeof cfg.onEnter === 'function') cfg.onEnter();
+          return { kill: () => {} };
+        },
+        refresh: () => {},
+        update: () => {}
+      };
     }
   }
 
-  if (gsapAvailable && typeof ScrollTrigger !== 'undefined') {
+  {
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
     gsap.registerPlugin(ScrollTrigger);
     if (lenis) {
       lenis.on('scroll', ScrollTrigger.update);
@@ -729,10 +750,15 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             const targetEl = document.querySelector(targetId);
             if (targetEl) {
+              const headerEl = document.getElementById('siteHeader');
+              const scrollOffset = targetId === '#contactSection'
+                ? 0
+                : -(headerEl ? Math.min(headerEl.offsetHeight + 12, 84) : 72);
               if (lenis) {
-                lenis.scrollTo(targetEl, { duration: 1.2, offset: -30 });
+                if (typeof lenis.resize === 'function') lenis.resize();
+                lenis.scrollTo(targetEl, { duration: 1.05, offset: scrollOffset });
               } else {
-                targetEl.scrollIntoView({ behavior: 'smooth' });
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
             }
           }
@@ -1447,17 +1473,32 @@ document.addEventListener('DOMContentLoaded', () => {
     // Apply initial spotlight state synchronously with zero motion
     setSpotlightProject(spotlightCard, { filter: 'all', instant: true, force: true });
 
-    // Project category filters with smooth shared-layout spotlight update
-    projectFilterPills.forEach(pill => {
+    // Project category filters with smooth shared-layout spotlight update + arrow-key tablist nav
+    projectFilterPills.forEach((pill, pillIdx) => {
       pill.addEventListener('click', () => {
         const filter = pill.getAttribute('data-filter') || 'all';
         projectFilterPills.forEach(p => {
           const isActive = p === pill;
           p.classList.toggle('active', isActive);
           p.setAttribute('aria-selected', isActive ? 'true' : 'false');
+          p.tabIndex = isActive ? 0 : -1;
         });
         setSpotlightProject(spotlightCard, { filter });
         playSyntheticClick(540, 0.04, 'triangle');
+      });
+
+      pill.addEventListener('keydown', (e) => {
+        let targetIdx = null;
+        if (e.key === 'ArrowRight') targetIdx = (pillIdx + 1) % projectFilterPills.length;
+        else if (e.key === 'ArrowLeft') targetIdx = (pillIdx - 1 + projectFilterPills.length) % projectFilterPills.length;
+        else if (e.key === 'Home') targetIdx = 0;
+        else if (e.key === 'End') targetIdx = projectFilterPills.length - 1;
+        if (targetIdx !== null) {
+          e.preventDefault();
+          const targetPill = projectFilterPills[targetIdx];
+          targetPill.focus();
+          targetPill.click();
+        }
       });
     });
 
@@ -1469,21 +1510,11 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       card.addEventListener('mousemove', (e) => {
         const rect = card.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        card.style.setProperty('--mouse-x', `${mouseX}px`);
-        card.style.setProperty('--mouse-y', `${mouseY}px`);
-        if (!workReducedMotion && window.innerWidth > 900 && !card.classList.contains('is-spotlight')) {
-          const xPct = (mouseX / rect.width - 0.5) * 2;
-          const yPct = (mouseY / rect.height - 0.5) * 2;
-          card.style.setProperty('--card-tilt-x', `${xPct * 1.3}deg`);
-          card.style.setProperty('--card-tilt-y', `${-yPct * 1.3}deg`);
-        }
+        card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+        card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
       });
       card.addEventListener('mouseleave', () => {
         if (projectShowcaseTrack) projectShowcaseTrack.classList.remove('has-card-hover');
-        card.style.removeProperty('--card-tilt-x');
-        card.style.removeProperty('--card-tilt-y');
         const activeIdx = spotlightCard ? parseInt(spotlightCard.getAttribute('data-project-idx') || '0', 10) : 0;
         updateAmbientGlow(Number.isNaN(activeIdx) ? 0 : activeIdx);
       });
@@ -1503,13 +1534,13 @@ document.addEventListener('DOMContentLoaded', () => {
         topology: `
           <div class="topology-flow">
             <div class="top-step highlight-cyan"><span class="top-lbl">01</span><span class="top-val">CITIZEN LOG</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">02</span><span class="top-val">ISSUE PAYLOAD</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-cyan"><span class="top-lbl">03</span><span class="top-val">AI ROUTING</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">04</span><span class="top-val">OFFICER DISPATCH</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-cyan"><span class="top-lbl">05</span><span class="top-val">VERIFIED RESOLUTION</span></div>
           </div>
         `,
@@ -1535,15 +1566,15 @@ document.addEventListener('DOMContentLoaded', () => {
         topology: `
           <div class="topology-flow">
             <div class="top-step highlight-violet"><span class="top-lbl">01</span><span class="top-val">PDF DOCS</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">02</span><span class="top-val">EXTRACTION</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">03</span><span class="top-val">CHUNKING</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-violet"><span class="top-lbl">04</span><span class="top-val">FAISS + BM25</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-violet"><span class="top-lbl">05</span><span class="top-val">RRF FUSION</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">06</span><span class="top-val">LLM SYNTHESIS</span></div>
           </div>
         `,
@@ -1570,13 +1601,13 @@ document.addEventListener('DOMContentLoaded', () => {
         topology: `
           <div class="topology-flow">
             <div class="top-step highlight-lime"><span class="top-lbl">01</span><span class="top-val">NL INPUT</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">02</span><span class="top-val">LLM AGENT</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">03</span><span class="top-val">RAW SQL</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-lime"><span class="top-lbl">04</span><span class="top-val">AST PARSER</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-lime"><span class="top-lbl">05</span><span class="top-val">SQLITE ISOLATION</span></div>
           </div>
         `,
@@ -1602,15 +1633,15 @@ document.addEventListener('DOMContentLoaded', () => {
         topology: `
           <div class="topology-flow">
             <div class="top-step highlight-amber"><span class="top-lbl">01</span><span class="top-val">TELCO DATA</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">02</span><span class="top-val">PREPROCESSING</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-amber"><span class="top-lbl">03</span><span class="top-val">XGB + LGBM</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-amber"><span class="top-lbl">04</span><span class="top-val">SHAP ATTRIBUTION</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-amber"><span class="top-lbl">05</span><span class="top-val">ROI OPTIMIZER</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">06</span><span class="top-val">RETENTION ACTIONS</span></div>
           </div>
         `,
@@ -1637,15 +1668,15 @@ document.addEventListener('DOMContentLoaded', () => {
         topology: `
           <div class="topology-flow">
             <div class="top-step highlight-indigo"><span class="top-lbl">01</span><span class="top-val">REACT CLIENT</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-indigo"><span class="top-lbl">02</span><span class="top-val">JWT RBAC AUTH</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">03</span><span class="top-val">EXPRESS REST API</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-indigo"><span class="top-lbl">04</span><span class="top-val">MONGODB ATLAS</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step"><span class="top-lbl">05</span><span class="top-val">MESSAGING & LMS</span></div>
-            <div class="top-arr">➔</div>
+            <div class="top-arr" aria-hidden="true">&rarr;</div>
             <div class="top-step highlight-indigo"><span class="top-lbl">06</span><span class="top-val">CERT ENGINE</span></div>
           </div>
         `,
@@ -1664,9 +1695,40 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
+    // Shared accessible modal focus trap & restoration helper
+    let lastModalTrigger = null;
+    function getFocusableElements(container) {
+      return Array.from(container.querySelectorAll(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter(el => el.offsetParent !== null);
+    }
+
+    function trapFocusInModal(e, modalEl) {
+      if (e.key !== 'Tab' || !modalEl || !modalEl.classList.contains('active')) return;
+      const focusable = getFocusableElements(modalEl);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+
+    function restoreTriggerFocus() {
+      if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+        lastModalTrigger.focus();
+      }
+      lastModalTrigger = null;
+    }
+
     function openProjectModal(projectId) {
       const data = projectModalData[projectId];
       if (!data || !systemArchModal) return;
+      lastModalTrigger = document.activeElement;
 
       const modalTag = document.getElementById('modalTag');
       const modalIndex = document.getElementById('modalIndex');
@@ -1705,14 +1767,16 @@ document.addEventListener('DOMContentLoaded', () => {
       systemArchModal.classList.add('active');
       systemArchModal.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
+      if (modalCloseBtn) modalCloseBtn.focus();
       playSyntheticClick(640, 0.08, 'triangle');
     }
 
     function closeProjectModal() {
-      if (!systemArchModal) return;
+      if (!systemArchModal || !systemArchModal.classList.contains('active')) return;
       systemArchModal.classList.remove('active');
       systemArchModal.setAttribute('aria-hidden', 'true');
       document.body.style.overflow = '';
+      restoreTriggerFocus();
       playSyntheticClick(420, 0.05, 'sine');
     }
 
@@ -1729,9 +1793,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (modalBackdrop) modalBackdrop.addEventListener('click', closeProjectModal);
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && systemArchModal && systemArchModal.classList.contains('active')) {
-        closeProjectModal();
-      }
+      if (!systemArchModal || !systemArchModal.classList.contains('active')) return;
+      if (e.key === 'Escape') closeProjectModal();
+      else trapFocusInModal(e, systemArchModal);
     });
 
     // ==========================================================================
@@ -1772,6 +1836,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function openBlueprintLightbox(projId) {
       if (!blueprintLightboxModal) return;
+      if (!blueprintLightboxModal.classList.contains('active')) {
+        lastModalTrigger = document.activeElement;
+      }
       const data = blueprintData[projId] || blueprintData.project1;
 
       if (blSystemCode) blSystemCode.textContent = data.code;
@@ -1786,6 +1853,7 @@ document.addEventListener('DOMContentLoaded', () => {
       blueprintLightboxModal.classList.add('active');
       blueprintLightboxModal.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
+      if (blueprintLightboxCloseBtn) blueprintLightboxCloseBtn.focus();
       playSyntheticClick(720, 0.05, 'triangle');
     }
 
@@ -1794,6 +1862,7 @@ document.addEventListener('DOMContentLoaded', () => {
       blueprintLightboxModal.classList.remove('active');
       blueprintLightboxModal.setAttribute('aria-hidden', 'true');
       document.body.style.overflow = '';
+      restoreTriggerFocus();
       playSyntheticClick(400, 0.04, 'sine');
     }
 
@@ -1816,9 +1885,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (blueprintLightboxBackdrop) blueprintLightboxBackdrop.addEventListener('click', closeBlueprintLightbox);
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && blueprintLightboxModal && blueprintLightboxModal.classList.contains('active')) {
-        closeBlueprintLightbox();
-      }
+      if (!blueprintLightboxModal || !blueprintLightboxModal.classList.contains('active')) return;
+      if (e.key === 'Escape') closeBlueprintLightbox();
+      else trapFocusInModal(e, blueprintLightboxModal);
     });
 
     // ==========================================================================
@@ -2397,72 +2466,53 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Terrain Nodes <-> Milestone Cards Cross-Highlighting
-    const terrainNodes = document.querySelectorAll('.terrain-node');
-    const milestoneCards = document.querySelectorAll('.milestone-card');
+    // Terrain Nodes <-> Milestone Cards Cross-Highlighting (single source of truth)
+    const terrainNodes = document.querySelectorAll('#achievementsSection .terrain-node');
+    const milestoneCards = document.querySelectorAll('#achievementsSection .milestone-card');
+
+    const setMilestoneHighlight = (nodeNum, active) => {
+      const card = document.getElementById(`mCard${nodeNum}`);
+      const node = document.querySelector(`#achievementsSection .tn-${nodeNum}`);
+      const beacon = document.querySelector(`#achievementsSection .bl-${nodeNum}`);
+      const cap = document.querySelector(`#achievementsSection .bc-${nodeNum}`);
+      if (card) card.classList.toggle('card-active', active);
+      if (node) node.classList.toggle('node-active', active);
+      if (beacon) beacon.classList.toggle('beacon-active', active);
+      if (cap) cap.classList.toggle('beacon-active', active);
+    };
 
     terrainNodes.forEach(node => {
+      const targetCardId = node.getAttribute('data-target-card') || '';
+      const nodeNum = targetCardId.replace('mCard', '');
+      if (!nodeNum) return;
+
       node.addEventListener('mouseenter', () => {
-        const targetCardId = node.getAttribute('data-target-card');
-        if (targetCardId) {
-          const card = document.getElementById(targetCardId);
-          if (card) {
-            card.classList.add('card-active');
-          }
-        }
-        node.classList.add('node-active');
+        setMilestoneHighlight(nodeNum, true);
         if (typeof playSyntheticClick === 'function') {
           playSyntheticClick(680, 0.04, 'triangle');
         }
       });
 
       node.addEventListener('mouseleave', () => {
-        const targetCardId = node.getAttribute('data-target-card');
-        if (targetCardId) {
-          const card = document.getElementById(targetCardId);
-          if (card) card.classList.remove('card-active');
-        }
-        node.classList.remove('node-active');
+        setMilestoneHighlight(nodeNum, false);
       });
     });
 
     milestoneCards.forEach(card => {
-      card.addEventListener('mouseenter', () => {
-        const nodeNum = card.getAttribute('data-node');
-        const node = document.querySelector(`.tn-${nodeNum}`);
-        const beacon = document.querySelector(`.bl-${nodeNum}`);
-        if (node) node.classList.add('node-active');
-        if (beacon) beacon.classList.add('beacon-active');
+      const nodeNum = card.getAttribute('data-node');
+      if (!nodeNum) return;
 
+      card.addEventListener('mouseenter', () => {
+        setMilestoneHighlight(nodeNum, true);
         if (typeof playSyntheticClick === 'function') {
           playSyntheticClick(720, 0.03, 'sine');
         }
       });
 
       card.addEventListener('mouseleave', () => {
-        const nodeNum = card.getAttribute('data-node');
-        const node = document.querySelector(`.tn-${nodeNum}`);
-        const beacon = document.querySelector(`.bl-${nodeNum}`);
-        if (node) node.classList.remove('node-active');
-        if (beacon) beacon.classList.remove('beacon-active');
+        setMilestoneHighlight(nodeNum, false);
       });
     });
-
-    // 3D Parallax Tilt for Mountain Stage
-    const mountainStage = document.getElementById('mountainStage');
-    const mountainSvg = document.getElementById('mountainSvg');
-    if (mountainStage && mountainSvg) {
-      mountainStage.addEventListener('mousemove', (e) => {
-        const rect = mountainStage.getBoundingClientRect();
-        const x = (e.clientX - rect.left) / rect.width - 0.5;
-        const y = (e.clientY - rect.top) / rect.height - 0.5;
-        mountainSvg.style.transform = `perspective(1000px) rotateX(${-y * 8}deg) rotateY(${x * 8}deg) scale3d(1.01, 1.01, 1.01)`;
-      });
-
-      mountainStage.addEventListener('mouseleave', () => {
-        mountainSvg.style.transform = 'perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
-      });
-    }
 
     // Section 06 GSAP Entrance & Stats Odometers Animation
     if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined' && !achReducedMotion) {
@@ -2482,27 +2532,27 @@ document.addEventListener('DOMContentLoaded', () => {
           ease: "power2.out",
           clearProps: "transform,opacity"
         })
-        .fromTo('.ridge-main-path',
-          { strokeDashoffset: 1200 },
-          { strokeDashoffset: 0, duration: 1.8, ease: "power2.out" },
-          "-=0.25"
+        .fromTo('#achievementsSection .ridge-main-path',
+          { strokeDashoffset: 1 },
+          { strokeDashoffset: 0, duration: 1.5, ease: "power2.out" },
+          "-=0.2"
         )
-        .from('.terrain-node', {
+        .from('#achievementsSection .terrain-node', {
           scale: 0,
           opacity: 0,
-          stagger: 0.1,
-          duration: 0.55,
+          stagger: 0.08,
+          duration: 0.48,
           ease: "back.out(1.5)",
           clearProps: "transform,opacity"
-        }, "-=1.35")
-        .from('.milestone-card', {
+        }, "-=1.1")
+        .from('#achievementsSection .milestone-card', {
           opacity: 0,
-          y: 22,
-          stagger: 0.08,
-          duration: 0.6,
+          y: 20,
+          stagger: 0.07,
+          duration: 0.55,
           ease: "power2.out",
           clearProps: "transform,opacity"
-        }, "-=1.05");
+        }, "-=0.9");
 
       // Separate scroll trigger for Certifications strip so cards reveal when in view
       const certRevealCards = document.querySelectorAll('.cert-pdf-card');
@@ -2521,33 +2571,6 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
       }
-
-      // Interactive coupling between milestone cards, pins, and nodes
-      const mCards = document.querySelectorAll('.milestone-card');
-      const tNodes = document.querySelectorAll('.terrain-node');
-      const bLines = document.querySelectorAll('.beacon-line');
-
-      mCards.forEach((card, idx) => {
-        card.addEventListener('mouseenter', () => {
-          if (tNodes[idx]) tNodes[idx].classList.add('node-active');
-          if (bLines[idx]) bLines[idx].classList.add('beacon-active');
-        });
-        card.addEventListener('mouseleave', () => {
-          if (tNodes[idx]) tNodes[idx].classList.remove('node-active');
-          if (bLines[idx]) bLines[idx].classList.remove('beacon-active');
-        });
-      });
-
-      tNodes.forEach((node, idx) => {
-        node.addEventListener('mouseenter', () => {
-          if (mCards[idx]) mCards[idx].classList.add('card-active');
-          if (bLines[idx]) bLines[idx].classList.add('beacon-active');
-        });
-        node.addEventListener('mouseleave', () => {
-          if (mCards[idx]) mCards[idx].classList.remove('card-active');
-          if (bLines[idx]) bLines[idx].classList.remove('beacon-active');
-        });
-      });
 
       // Stats odometer count up
       ScrollTrigger.create({
@@ -2754,6 +2777,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function openPdfModal(index) {
       if (!pdfModal) return;
+      lastModalTrigger = document.activeElement;
       loadPdf(index);
 
       pdfModal.classList.add('active');
@@ -2782,6 +2806,8 @@ document.addEventListener('DOMContentLoaded', () => {
         pdfViewerImage.removeAttribute('src');
         pdfViewerImage.style.display = 'none';
       }
+
+      restoreTriggerFocus();
 
       if (typeof playSyntheticClick === 'function') {
         playSyntheticClick(440, 0.04, 'sine');
@@ -2827,6 +2853,85 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
+    // Subtle GPU-composited 3D Perspective Tilt & Glass Glare for Certifications
+    const certTiltEnabled =
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (certTiltEnabled && certPdfCards.length) {
+      const MAX_TILT_X = 5.2;
+      const MAX_TILT_Y = 6.0;
+      const LIFT_Y = -5;
+
+      certPdfCards.forEach((card) => {
+        let rafId = null;
+        let curRx = 0;
+        let curRy = 0;
+        let curTy = 0;
+        let targetRx = 0;
+        let targetRy = 0;
+        let targetTy = 0;
+        let active = false;
+
+        const renderTilt = () => {
+          curRx += (targetRx - curRx) * 0.16;
+          curRy += (targetRy - curRy) * 0.16;
+          curTy += (targetTy - curTy) * 0.16;
+
+          card.style.setProperty('--cert-rx', `${curRx.toFixed(3)}deg`);
+          card.style.setProperty('--cert-ry', `${curRy.toFixed(3)}deg`);
+          card.style.setProperty('--cert-ty', `${curTy.toFixed(3)}px`);
+
+          const stillMoving =
+            Math.abs(targetRx - curRx) > 0.02 ||
+            Math.abs(targetRy - curRy) > 0.02 ||
+            Math.abs(targetTy - curTy) > 0.05;
+
+          if (active || stillMoving) {
+            rafId = requestAnimationFrame(renderTilt);
+          } else {
+            card.style.removeProperty('--cert-rx');
+            card.style.removeProperty('--cert-ry');
+            card.style.removeProperty('--cert-ty');
+            card.classList.remove('is-tilting');
+            rafId = null;
+          }
+        };
+
+        const kickLoop = () => {
+          if (!rafId) rafId = requestAnimationFrame(renderTilt);
+        };
+
+        card.addEventListener('pointerenter', () => {
+          active = true;
+          card.classList.add('is-tilting');
+          targetTy = LIFT_Y;
+          kickLoop();
+        });
+
+        card.addEventListener('pointermove', (e) => {
+          const rect = card.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const px = (e.clientX - rect.left) / rect.width;
+          const py = (e.clientY - rect.top) / rect.height;
+          targetRy = (px - 0.5) * 2 * MAX_TILT_Y;
+          targetRx = (0.5 - py) * 2 * MAX_TILT_X;
+          targetTy = LIFT_Y;
+          card.style.setProperty('--cert-gx', `${(px * 100).toFixed(1)}%`);
+          card.style.setProperty('--cert-gy', `${(py * 100).toFixed(1)}%`);
+          kickLoop();
+        });
+
+        card.addEventListener('pointerleave', () => {
+          active = false;
+          targetRx = 0;
+          targetRy = 0;
+          targetTy = 0;
+          kickLoop();
+        });
+      });
+    }
+
     // Tab switcher in PDF Modal
     pdfModalTabs.forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2844,7 +2949,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pdfModalCloseBtn) pdfModalCloseBtn.addEventListener('click', closePdfModal);
     if (pdfModalBackdrop) pdfModalBackdrop.addEventListener('click', closePdfModal);
 
-    // Keyboard Shortcuts (ESC, ArrowLeft, ArrowRight)
+    // Keyboard Shortcuts (ESC, ArrowLeft, ArrowRight, Tab focus trap)
     window.addEventListener('keydown', (e) => {
       if (!pdfModal || !pdfModal.classList.contains('active')) return;
 
@@ -2854,6 +2959,8 @@ document.addEventListener('DOMContentLoaded', () => {
         nextPdf();
       } else if (e.key === 'ArrowLeft') {
         prevPdf();
+      } else {
+        trapFocusInModal(e, pdfModal);
       }
     });
 
@@ -2929,10 +3036,14 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Refresh ScrollTrigger positions once layout, fonts, and images finish loading
+    // Refresh ScrollTrigger & Lenis measurements once layout, fonts, and images finish loading
     window.addEventListener('load', () => {
+      if (lenis && typeof lenis.resize === 'function') lenis.resize();
       if (typeof ScrollTrigger !== 'undefined') ScrollTrigger.refresh();
     }, { once: true });
+    window.addEventListener('resize', () => {
+      if (lenis && typeof lenis.resize === 'function') lenis.resize();
+    }, { passive: true });
 
 
     // Interactive Channel Cards Audio Feedback
@@ -2952,6 +3063,53 @@ document.addEventListener('DOMContentLoaded', () => {
     let feedbackClearTimeout = null;
 
     if (portfolioContactForm && contactSubmitBtn) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const formFields = [
+        {
+          input: document.getElementById('contactName'),
+          error: document.getElementById('contactNameError'),
+          validate: (v) => v.length >= 2 ? '' : 'Enter at least 2 characters.'
+        },
+        {
+          input: document.getElementById('contactEmail'),
+          error: document.getElementById('contactEmailError'),
+          validate: (v) => emailRegex.test(v) ? '' : 'Enter a valid email address.'
+        },
+        {
+          input: document.getElementById('contactSubject'),
+          error: document.getElementById('contactSubjectError'),
+          validate: (v) => v.length >= 2 ? '' : 'Enter a subject (at least 2 characters).'
+        },
+        {
+          input: document.getElementById('contactMessage'),
+          error: document.getElementById('contactMessageError'),
+          validate: (v) => v.length >= 5 ? '' : 'Enter a short message (at least 5 characters).'
+        }
+      ];
+
+      function validateField(field) {
+        if (!field.input) return true;
+        const msg = field.validate(field.input.value.trim());
+        if (msg) {
+          field.input.setAttribute('aria-invalid', 'true');
+          if (field.error) field.error.textContent = msg;
+          return false;
+        }
+        field.input.removeAttribute('aria-invalid');
+        if (field.error) field.error.textContent = '';
+        return true;
+      }
+
+      formFields.forEach((field) => {
+        if (!field.input) return;
+        field.input.addEventListener('blur', () => validateField(field));
+        field.input.addEventListener('input', () => {
+          if (field.input.getAttribute('aria-invalid') === 'true') {
+            validateField(field);
+          }
+        });
+      });
+
       portfolioContactForm.addEventListener('submit', async (e) => {
         e.preventDefault();
 
@@ -2981,30 +3139,15 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // Comprehensive validation
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!nameVal || nameVal.length < 2) {
-          showFeedback("PLEASE ENTER YOUR NAME (AT LEAST 2 CHARACTERS).", "error");
-          if (nameInput) nameInput.focus();
-          return;
-        }
-
-        if (!emailVal || !emailRegex.test(emailVal)) {
-          showFeedback("PLEASE ENTER A VALID EMAIL ADDRESS.", "error");
-          if (emailInput) emailInput.focus();
-          return;
-        }
-
-        if (!subjectVal || subjectVal.length < 2) {
-          showFeedback("PLEASE ENTER A SUBJECT FOR YOUR MESSAGE.", "error");
-          if (subjectInput) subjectInput.focus();
-          return;
-        }
-
-        if (!messageVal || messageVal.length < 5) {
-          showFeedback("PLEASE ENTER A MESSAGE (AT LEAST 5 CHARACTERS).", "error");
-          if (messageInput) messageInput.focus();
+        // Inline + accessible validation across all fields
+        let firstInvalid = null;
+        formFields.forEach((field) => {
+          const ok = validateField(field);
+          if (!ok && !firstInvalid) firstInvalid = field.input;
+        });
+        if (firstInvalid) {
+          showFeedback("PLEASE FIX THE HIGHLIGHTED FIELDS ABOVE.", "error");
+          firstInvalid.focus();
           return;
         }
 
@@ -3093,6 +3236,287 @@ document.addEventListener('DOMContentLoaded', () => {
           contactSubmitBtn.innerHTML = originalBtnHtml;
         }
       });
+    }
+
+    // One-click Copy Email micro-interaction
+    const copyEmailBtn = document.getElementById('copyEmailBtn');
+    const copyEmailLabel = document.getElementById('copyEmailLabel');
+    if (copyEmailBtn) {
+      let copyResetTimer = null;
+      copyEmailBtn.addEventListener('click', async () => {
+        const email = copyEmailBtn.getAttribute('data-email') || '';
+        if (!email) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(email);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = email;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          copyEmailBtn.classList.add('copied');
+          if (copyEmailLabel) copyEmailLabel.textContent = 'Copied!';
+          if (typeof playSyntheticClick === 'function') playSyntheticClick(860, 0.04, 'triangle');
+          clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            copyEmailBtn.classList.remove('copied');
+            if (copyEmailLabel) copyEmailLabel.textContent = 'Copy';
+          }, 2200);
+        } catch {
+          if (copyEmailLabel) copyEmailLabel.textContent = 'Use mail';
+        }
+      });
+    }
+
+    // Unified V3 delegated spotlight hover tracking (single listener, GPU CSS vars only)
+    const v3ReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!v3ReducedMotion && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      let spotlightRaf = null;
+      let lastSpotlightTarget = null;
+      let lastPointerEv = null;
+      document.addEventListener('pointermove', (e) => {
+        const card = e.target.closest('.cap-card, .tb-cat-card, .milestone-card, .cert-pdf-card, .exp-card');
+        if (!card) return;
+        lastSpotlightTarget = card;
+        lastPointerEv = e;
+        if (spotlightRaf) return;
+        spotlightRaf = requestAnimationFrame(() => {
+          spotlightRaf = null;
+          if (!lastSpotlightTarget || !lastPointerEv) return;
+          const rect = lastSpotlightTarget.getBoundingClientRect();
+          lastSpotlightTarget.style.setProperty('--mx', `${lastPointerEv.clientX - rect.left}px`);
+          lastSpotlightTarget.style.setProperty('--my', `${lastPointerEv.clientY - rect.top}px`);
+        });
+      }, { passive: true });
+    }
+
+    // Unified V3 section hairline reveal observer (works with or without GSAP CDN)
+    const revealSections = document.querySelectorAll(
+      '#workSection, #experienceSection, #capabilitiesSection, #toolboxSection, #achievementsSection, #certificationsContainer, #contactSection'
+    );
+    if (revealSections.length) {
+      if (v3ReducedMotion || typeof IntersectionObserver === 'undefined') {
+        revealSections.forEach((s) => s.classList.add('is-in-view'));
+      } else {
+        const sectionIO = new IntersectionObserver((entries, observer) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-in-view');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.12 });
+        revealSections.forEach((s) => sectionIO.observe(s));
+      }
+    }
+
+    // V7 Seamless Cinematic Projects -> Experience ScrollTrigger Handoff (scrubbed, zero pinning)
+    if (!v3ReducedMotion && gsapAvailable && typeof window.ScrollTrigger !== 'undefined') {
+      const workGridWrap = document.querySelector('#workSection .project-grid-wrap');
+      const expSecEl = document.getElementById('experienceSection');
+      const expCardEl = document.getElementById('expCardJmi');
+      const expPreviewEl = expSecEl ? expSecEl.querySelector('.exp-preview') : null;
+
+      if (expSecEl && workGridWrap) {
+        gsap.fromTo(workGridWrap,
+          { scale: 1, y: 0, opacity: 1 },
+          {
+            scale: 0.978,
+            y: -18,
+            opacity: 0.82,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: expSecEl,
+              start: 'top 96%',
+              end: 'top 28%',
+              scrub: 0.7
+            }
+          }
+        );
+      }
+
+      if (expSecEl && expCardEl) {
+        gsap.fromTo(expCardEl,
+          { y: 34, scale: 0.972, opacity: 0.76 },
+          {
+            y: 0,
+            scale: 1,
+            opacity: 1,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: expSecEl,
+              start: 'top 92%',
+              end: 'top 28%',
+              scrub: 0.7
+            }
+          }
+        );
+      }
+
+      if (expSecEl && expPreviewEl) {
+        gsap.fromTo(expPreviewEl,
+          { yPercent: 6 },
+          {
+            yPercent: -3,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: expSecEl,
+              start: 'top 90%',
+              end: 'bottom 25%',
+              scrub: 0.65
+            }
+          }
+        );
+      }
+
+      // V8.1 Seamless Orbit Transition: "What I Build." wireframe -> big centered "Technical Stack & Tooling" orbit
+      const capCanvasEl = document.getElementById('capWebglCanvas');
+      const tbSecEl = document.getElementById('toolboxSection');
+      const tbOrbitCardEl = document.getElementById('tbOrbitCard');
+
+      if (capCanvasEl && tbSecEl) {
+        gsap.fromTo(capCanvasEl,
+          { y: 0, scale: 1, opacity: 0.9 },
+          {
+            y: 120,
+            scale: 0.76,
+            opacity: 0.14,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: tbSecEl,
+              start: 'top 98%',
+              end: 'top 25%',
+              scrub: 0.7
+            }
+          }
+        );
+      }
+
+      if (tbSecEl && tbOrbitCardEl) {
+        gsap.fromTo(tbOrbitCardEl,
+          { y: -42, scale: 0.88, rotateX: 8, transformPerspective: 1200, opacity: 0.45 },
+          {
+            y: 0,
+            scale: 1,
+            rotateX: 0,
+            opacity: 1,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: tbSecEl,
+              start: 'top 95%',
+              end: 'top 22%',
+              scrub: 0.7
+            }
+          }
+        );
+      }
+
+      // V12 Unified Site-Wide Cinematic Section Transitions (continuous scrub, zero pinning)
+      // Covers every remaining section seam without altering HTML structure or fighting card hovers
+      const v12Transitions = [
+        {
+          el: '#experienceSection .exp-content-wrap',
+          trigger: '#experienceSection',
+          from: { y: 24, scale: 0.982, rotateX: 2.5, transformPerspective: 1200, opacity: 0.84 },
+          to: { y: 0, scale: 1, rotateX: 0, opacity: 1 },
+          start: 'top 96%',
+          end: 'top 30%'
+        },
+        {
+          el: '#capabilitiesSection .cap-content-wrap',
+          trigger: '#capabilitiesSection',
+          from: { y: 28, scale: 0.974, rotateX: 3.5, transformPerspective: 1200, opacity: 0.8 },
+          to: { y: 0, scale: 1, rotateX: 0, opacity: 1 },
+          start: 'top 96%',
+          end: 'top 28%'
+        },
+        {
+          el: '#achievementsSection .mountain-stage-container',
+          trigger: '#achievementsSection',
+          from: { y: 28, scale: 0.978, rotateX: 3, transformPerspective: 1200, opacity: 0.78 },
+          to: { y: 0, scale: 1, rotateX: 0, opacity: 1 },
+          start: 'top 96%',
+          end: 'top 28%'
+        },
+        {
+          el: '#certificationsContainer',
+          trigger: '#certificationsContainer',
+          from: { y: 26, scale: 0.982, rotateX: 2.5, transformPerspective: 1200, opacity: 0.82 },
+          to: { y: 0, scale: 1, rotateX: 0, opacity: 1 },
+          start: 'top 96%',
+          end: 'top 32%'
+        },
+        {
+          el: '#contactSection .contact-stage-grid',
+          trigger: '#contactSection',
+          from: { y: 30, scale: 0.976, rotateX: 2.5, transformPerspective: 1200, opacity: 0.8 },
+          to: { y: 0, scale: 1, rotateX: 0, opacity: 1 },
+          start: 'top 96%',
+          end: 'top 30%'
+        }
+      ];
+
+      v12Transitions.forEach((cfg) => {
+        const target = document.querySelector(cfg.el);
+        const trig = document.querySelector(cfg.trigger);
+        if (!target || !trig) return;
+        gsap.fromTo(target, cfg.from, {
+          ...cfg.to,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: trig,
+            start: cfg.start,
+            end: cfg.end,
+            scrub: 0.65,
+            invalidateOnRefresh: true
+          }
+        });
+      });
+
+      // Gentle reciprocal exit depth for Toolbox sphere entering Achievements
+      const achSecEl = document.getElementById('achievementsSection');
+      if (tbOrbitCardEl && achSecEl) {
+        gsap.fromTo(tbOrbitCardEl,
+          { y: 0, scale: 1 },
+          {
+            y: -26,
+            scale: 0.96,
+            immediateRender: false,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: achSecEl,
+              start: 'top 98%',
+              end: 'top 32%',
+              scrub: 0.65
+            }
+          }
+        );
+      }
+
+      // Gentle depth parallax on the Contact Globe while scrolling into footer
+      const contactGlobeWrap = document.getElementById('contactGlobeWrapper');
+      const contactSecEl = document.getElementById('contactSection');
+      if (contactGlobeWrap && contactSecEl) {
+        gsap.fromTo(contactGlobeWrap,
+          { y: 24, scale: 0.94 },
+          {
+            y: 0,
+            scale: 1,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: contactSecEl,
+              start: 'top 94%',
+              end: 'top 30%',
+              scrub: 0.7
+            }
+          }
+        );
+      }
     }
 
     const backToTopBtn = document.getElementById('backToTopBtn');
