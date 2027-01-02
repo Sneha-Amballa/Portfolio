@@ -11,18 +11,19 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Initialize Fluid Holographic Field
+  // 1. Initialize Fluid Holographic Field & global reduced-motion preference
   const field = (typeof window.FluidHolographicField === 'function' && document.getElementById('webgl-canvas')) ? new window.FluidHolographicField('webgl-canvas') : { reveal() {}, scatter() {}, setScrollProgress() {} };
   const gsapAvailable = typeof window.gsap !== 'undefined';
+  const globalReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // 2. Initialize Lenis Smooth Scroll
+  // 2. Initialize Lenis Smooth Scroll (disabled automatically for reduced-motion)
   let lenis = null;
-  if (typeof Lenis !== 'undefined') {
+  if (typeof Lenis !== 'undefined' && !globalReducedMotion) {
     lenis = new Lenis({
-      duration: 1.3,
+      duration: 1.05,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
-      wheelMultiplier: 0.95
+      wheelMultiplier: 0.92
     });
 
     function raf(time) {
@@ -517,6 +518,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (gsapAvailable && typeof ScrollTrigger !== 'undefined') {
     gsap.registerPlugin(ScrollTrigger);
+    if (lenis) {
+      lenis.on('scroll', ScrollTrigger.update);
+    }
 
     // ==========================================================================
     // SECTION 01 & 02: HOME & THINKING PIPELINE ORCHESTRATION
@@ -526,32 +530,44 @@ document.addEventListener('DOMContentLoaded', () => {
     const homeConnectBtn = document.getElementById('homeConnectBtn');
     const pipelineTiers = document.querySelectorAll('.pipeline-tier');
 
-    // Smooth ScrollTrigger depth effect on homeSection exit
-    if (homeSection) {
+    // Smooth ScrollTrigger depth handoff as Home exits and Projects enters
+    const homeReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (homeSection && !homeReducedMotion) {
+      const homeLeftCol = homeSection.querySelector('.home-left-col');
+      const homeRightCol = document.getElementById('thinkingPipeline');
+      const homeGlows = homeSection.querySelectorAll('.home-ambient-glow');
+
       ScrollTrigger.create({
-        trigger: "#homeSection",
-        start: "top top",
-        end: "bottom top",
-        scrub: 1.2,
+        trigger: '#homeSection',
+        start: 'top top',
+        end: 'bottom top',
+        scrub: 0.85,
+        invalidateOnRefresh: true,
         onUpdate: (self) => {
-          const progress = self.progress;
-          if (field) field.setScrollProgress(progress);
-          
-          const leftCol = document.querySelector('.home-left-col');
-          const rightCol = document.getElementById('thinkingPipeline');
-          
-          if (leftCol) {
-            gsap.set(leftCol, {
-              y: progress * -60,
-              opacity: Math.max(0, 1 - progress * 1.6),
-              scale: 1 - progress * 0.08
+          const p = self.progress;
+          if (field) field.setScrollProgress(p);
+
+          const fadeLeft = Math.max(0, 1 - Math.pow(p / 0.72, 1.35));
+          const fadeRight = Math.max(0, 1 - Math.pow(p / 0.78, 1.25));
+
+          if (homeLeftCol) {
+            gsap.set(homeLeftCol, {
+              y: p * -54,
+              opacity: fadeLeft,
+              scale: 1 - p * 0.04
             });
           }
-          if (rightCol) {
-            gsap.set(rightCol, {
-              y: progress * -40,
-              opacity: Math.max(0, 1 - progress * 1.5),
-              scale: 1 - progress * 0.06
+          if (homeRightCol) {
+            gsap.set(homeRightCol, {
+              y: p * -34,
+              opacity: fadeRight,
+              scale: 1 - p * 0.032
+            });
+          }
+          if (homeGlows.length > 0) {
+            gsap.set(homeGlows, {
+              y: p * -24,
+              opacity: Math.max(0, 1 - p * 1.15)
             });
           }
         }
@@ -590,9 +606,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const workSec = document.getElementById('workSection');
         if (workSec) {
           if (lenis) {
-            lenis.scrollTo(workSec, { duration: 1.2, offset: -20 });
+            lenis.scrollTo(workSec, { duration: 1.1, offset: -6 });
           } else {
-            workSec.scrollIntoView({ behavior: 'smooth' });
+            workSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
         }
       });
@@ -768,10 +784,21 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     if (!capReducedMotion) {
+      const capPill = document.querySelector('#capabilitiesSection .cap-pill');
       const capHeadline = document.querySelector('#capabilitiesSection .cap-headline');
+      const capSubtitle = document.querySelector('#capabilitiesSection .cap-subtitle');
       const capTl = gsap.timeline({
         scrollTrigger: { trigger: '#capabilitiesSection', start: 'top 84%', once: true }
       });
+      if (capPill) {
+        capTl.from(capPill, {
+          y: 12,
+          opacity: 0,
+          duration: 0.42,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity'
+        });
+      }
       if (capHeadline) {
         capTl.from(capHeadline, {
           y: 16,
@@ -779,57 +806,30 @@ document.addEventListener('DOMContentLoaded', () => {
           duration: 0.5,
           ease: 'power2.out',
           clearProps: 'transform,opacity'
-        });
+        }, capPill ? '-=0.22' : 0);
+      }
+      if (capSubtitle) {
+        capTl.from(capSubtitle, {
+          y: 12,
+          opacity: 0,
+          duration: 0.46,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity'
+        }, '-=0.28');
       }
       if (capCards.length) {
         capTl.from(capCards, {
-          y: 20,
+          y: 22,
           opacity: 0,
-          duration: 0.55,
+          duration: 0.56,
           stagger: 0.08,
           ease: 'power2.out',
           clearProps: 'transform,opacity'
-        }, capHeadline ? '-=0.25' : 0);
+        }, '-=0.22');
       }
     }
 
-        // Scroll-Spy: update active nav link as sections enter viewport
-    const spySections = [
-      { id: 'contactSection', link: document.querySelector('.site-header .nav-link[data-target="contactSection"]') },
-      { id: 'achievementsSection', link: document.querySelector('.site-header .nav-link[data-target="achievementsSection"]') },
-      { id: 'toolboxSection', link: document.querySelector('.site-header .nav-link[data-target="toolboxSection"]') },
-      { id: 'capabilitiesSection', link: document.querySelector('.site-header .nav-link[data-target="capabilitiesSection"]') },
-      { id: 'experienceSection', link: document.querySelector('.site-header .nav-link[data-target="experienceSection"]') },
-      { id: 'workSection', link: document.querySelector('.site-header .nav-link[data-target="workSection"]') },
-      { id: 'homeSection', link: document.querySelector('.site-header .nav-link[data-target="homeSection"]') }
-    ];
-
-    function updateNavScrollSpy() {
-      const scrollY = window.scrollY;
-      const winH = window.innerHeight;
-
-      if (scrollY < winH * 0.5) {
-        headerNavLinks.forEach(l => l.classList.remove('active'));
-        const homeLink = document.querySelector('.site-header .nav-link[data-target="homeSection"]');
-        if (homeLink) homeLink.classList.add('active');
-        return;
-      }
-
-      for (let i = 0; i < spySections.length; i++) {
-        const item = spySections[i];
-        const el = document.getElementById(item.id);
-        if (el) {
-          const rect = el.getBoundingClientRect();
-          if (rect.top <= winH * 0.45 && rect.bottom >= winH * 0.15) {
-            headerNavLinks.forEach(l => l.classList.remove('active'));
-            if (item.link) item.link.classList.add('active');
-            break;
-          }
-        }
-      }
-    }
-
-    window.addEventListener('scroll', updateNavScrollSpy, { passive: true });
+    // Unified Scroll-Spy lives below (single rAF-throttled listener with sliding emerald indicator)
 
 
     // ==========================================================================
@@ -1005,59 +1005,156 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (workSection && projectCards.length > 0 && !workReducedMotion &&
         typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
-      workSection.classList.add('work-motion-ready');
-      gsap.set(projectCards, {
-        autoAlpha: 0,
-        y: 24,
-        scale: 0.985,
-        transformOrigin: 'center center'
-      });
+      const workHeaderBar = workSection.querySelector('.work-header');
+      const workHeadline = workSection.querySelector('.work-headline');
+      const workSubheadline = workSection.querySelector('.work-subheadline');
+      const workGridWrap = workSection.querySelector('.project-grid-wrap');
 
-      ScrollTrigger.create({
-        trigger: workSection,
-        start: 'top 78%',
-        once: true,
-        onEnter: () => {
-          const timeline = gsap.timeline({
-            onComplete: () => workSection.classList.add('work-motion-complete')
-          });
-          const headline = workSection.querySelector('.work-headline');
-
-          if (workHeaderLine) {
-            timeline.fromTo(workHeaderLine,
-              { scaleX: 0, transformOrigin: 'left center' },
-              { scaleX: 1, duration: 0.8, ease: 'power2.inOut' },
-              0
-            );
-          }
-
-          if (headline) {
-            timeline.fromTo(headline,
-              { y: 14, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.55, ease: 'power3.out' },
-              0.05
-            );
-          }
-
-          if (projectFilterPills.length > 0) {
-            timeline.fromTo(projectFilterPills,
-              { y: 10, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.42, stagger: 0.06, ease: 'power2.out' },
-              0.12
-            );
-          }
-
-          timeline.to(projectCards, {
-            autoAlpha: 1,
+      // Subtle scrubbed parallax as Projects glides into view from below
+      if (workAmbientGlow) {
+        gsap.fromTo(workAmbientGlow,
+          { y: 48, opacity: 0.4 },
+          {
             y: 0,
-            scale: 1,
-            duration: 0.68,
-            stagger: 0.09,
-            ease: 'power3.out',
-            clearProps: 'transform'
-          }, 0.18);
-        }
-      });
+            opacity: 0.9,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: workSection,
+              start: 'top 98%',
+              end: 'top 24%',
+              scrub: 0.7,
+              invalidateOnRefresh: true
+            }
+          }
+        );
+      }
+
+      if (workGridWrap) {
+        gsap.fromTo(workGridWrap,
+          { y: 26 },
+          {
+            y: 0,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: workSection,
+              start: 'top 95%',
+              end: 'top 30%',
+              scrub: 0.65,
+              invalidateOnRefresh: true
+            }
+          }
+        );
+      }
+
+      // Skip pre-hiding if user already scrolled past Projects (prevents flash on reload/anchor jump)
+      const workRect = workSection.getBoundingClientRect();
+      const alreadyPassed = workRect.top < window.innerHeight * 0.28;
+
+      if (!alreadyPassed) {
+        workSection.classList.add('work-motion-ready');
+        gsap.set(projectCards, {
+          autoAlpha: 0,
+          y: 22,
+          scale: 0.985,
+          transformOrigin: 'center center'
+        });
+
+        let revealCompleted = false;
+        const finishWorkReveal = () => {
+          if (revealCompleted) return;
+          revealCompleted = true;
+          workSection.classList.add('work-motion-complete');
+          gsap.set(
+            [workHeaderBar, workHeadline, workSubheadline, ...projectFilterPills, ...projectCards].filter(Boolean),
+            { clearProps: 'transform,opacity,visibility' }
+          );
+          if (workHeaderLine) {
+            gsap.set(workHeaderLine, { scaleX: 1, transformOrigin: 'left center' });
+          }
+        };
+
+        ScrollTrigger.create({
+          trigger: workSection,
+          start: 'top 84%',
+          once: true,
+          onEnter: () => {
+            const timeline = gsap.timeline({ onComplete: finishWorkReveal });
+            const spotlightEl = workSection.querySelector('.project-card.is-spotlight');
+            const gridEls = Array.from(projectCards).filter(c => c !== spotlightEl);
+
+            if (workHeaderLine) {
+              timeline.fromTo(workHeaderLine,
+                { scaleX: 0, transformOrigin: 'left center' },
+                { scaleX: 1, duration: 0.7, ease: 'power2.inOut' },
+                0
+              );
+            }
+
+            if (workHeaderBar) {
+              timeline.fromTo(workHeaderBar,
+                { y: 12, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.45, ease: 'power3.out' },
+                0.02
+              );
+            }
+
+            if (workHeadline) {
+              timeline.fromTo(workHeadline,
+                { y: 16, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.52, ease: 'power3.out' },
+                0.06
+              );
+            }
+
+            if (workSubheadline) {
+              timeline.fromTo(workSubheadline,
+                { y: 12, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.46, ease: 'power3.out' },
+                0.1
+              );
+            }
+
+            if (projectFilterPills.length > 0) {
+              timeline.fromTo(projectFilterPills,
+                { y: 10, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.36, stagger: 0.04, ease: 'power2.out' },
+                0.12
+              );
+            }
+
+            if (spotlightEl) {
+              timeline.to(spotlightEl, {
+                autoAlpha: 1,
+                y: 0,
+                scale: 1,
+                duration: 0.58,
+                ease: 'power3.out'
+              }, 0.16);
+            }
+
+            if (gridEls.length > 0) {
+              timeline.to(gridEls, {
+                autoAlpha: 1,
+                y: 0,
+                scale: 1,
+                duration: 0.52,
+                stagger: 0.06,
+                ease: 'power3.out'
+              }, 0.22);
+            }
+          }
+        });
+
+        // Safety fallback if user jumps past trigger rapidly
+        ScrollTrigger.create({
+          trigger: workSection,
+          start: 'top 25%',
+          once: true,
+          onEnter: finishWorkReveal
+        });
+      } else if (workHeaderLine) {
+        gsap.set(workHeaderLine, { scaleX: 1, transformOrigin: 'left center' });
+      }
     }
 
     const glowThemes = [
@@ -1075,31 +1172,296 @@ document.addEventListener('DOMContentLoaded', () => {
       workAmbientGlow.style.transform = `translate(calc(-50% + ${theme.x}), -50%)`;
     }
 
-    // Simple Category Filters: All / Full-Stack / AI & ML
+    const projectOrder = Array.from(projectCards);
+    let activeFilter = 'all';
+    let spotlightCard = document.querySelector('.project-card.is-spotlight') || projectOrder[0] || null;
+    let activeFlipAnimations = [];
+    const projectActionSelector = 'a, button, input, select, textarea, [role="button"]';
+    const SPOTLIGHT_SPRING_EASE = 'cubic-bezier(0.22, 1.04, 0.36, 1)';
+    const SPOTLIGHT_CARD_DURATION = 520;
+    const SPOTLIGHT_LAPTOP_DURATION = 540;
+    const SPOTLIGHT_SHIFT_DURATION = 480;
+
+    function cancelFlipAnimations() {
+      if (activeFlipAnimations.length > 0) {
+        activeFlipAnimations.forEach(anim => {
+          try { anim.cancel(); } catch (_) {}
+        });
+        activeFlipAnimations = [];
+      }
+      projectOrder.forEach(card => {
+        card.classList.remove('is-flip-entering', 'is-flip-leaving', 'is-flip-shifting');
+      });
+    }
+
+    function cardMatchesFilter(card, filter) {
+      if (!filter || filter === 'all') return true;
+      const categories = (card.getAttribute('data-category') || '').split(/\s+/);
+      return categories.includes(filter);
+    }
+
+    function syncSpotlightBadgeText() {
+      projectOrder.forEach(card => {
+        const indicator = card.querySelector('.project-selected-indicator');
+        if (indicator) indicator.textContent = 'SPOTLIGHT';
+        const isCurrent = card === spotlightCard;
+        card.classList.toggle('is-spotlight', isCurrent);
+        if (isCurrent) {
+          card.setAttribute('aria-current', 'true');
+        } else {
+          card.removeAttribute('aria-current');
+        }
+      });
+    }
+
+    function updateGridMetadata(filter, visibleCards) {
+      if (!projectShowcaseTrack) return;
+      const gridCount = Math.max(0, visibleCards.length - 1);
+      projectShowcaseTrack.dataset.gridCount = String(gridCount);
+      projectShowcaseTrack.classList.toggle('is-filtered', filter !== 'all');
+    }
+
+    function setSpotlightProject(targetCard, options = {}) {
+      if (!projectShowcaseTrack || projectOrder.length === 0) return;
+      const nextFilter = options.filter !== undefined ? options.filter : activeFilter;
+      const filterChanged = nextFilter !== activeFilter;
+      const matchingCards = projectOrder.filter(card => cardMatchesFilter(card, nextFilter));
+      if (matchingCards.length === 0) return;
+
+      let nextSpotlight = targetCard && matchingCards.includes(targetCard)
+        ? targetCard
+        : (spotlightCard && matchingCards.includes(spotlightCard) ? spotlightCard : matchingCards[0]);
+
+      if (!filterChanged && nextSpotlight === spotlightCard && !options.force) return;
+
+      const prevSpotlight = spotlightCard;
+      const shouldAnimate = !workReducedMotion && typeof Element.prototype.animate === 'function' && !options.instant;
+
+      // Cancel any in-flight animations after capturing live rects on mid-flight retarget
+      const firstCardRects = new Map();
+      const wasVisible = new Set();
+
+      if (shouldAnimate) {
+        projectOrder.forEach(card => {
+          if (card.hidden || card.style.display === 'none') return;
+          wasVisible.add(card);
+          firstCardRects.set(card, card.getBoundingClientRect());
+        });
+      }
+
+      cancelFlipAnimations();
+
+      // Update state & commit single synchronous DOM reorder:
+      // [spotlightCard, ...remainingVisibleInOriginalOrder, ...hiddenInOriginalOrder]
+      activeFilter = nextFilter;
+      spotlightCard = nextSpotlight;
+
+      const remainingMatching = matchingCards.filter(card => card !== spotlightCard);
+      const hiddenCards = projectOrder.filter(card => !matchingCards.includes(card));
+      const newDomOrder = [spotlightCard, ...remainingMatching, ...hiddenCards];
+
+      const frag = document.createDocumentFragment();
+      newDomOrder.forEach(card => {
+        const visible = matchingCards.includes(card);
+        card.hidden = !visible;
+        card.style.display = visible ? '' : 'none';
+        frag.appendChild(card);
+      });
+      projectShowcaseTrack.appendChild(frag);
+
+      syncSpotlightBadgeText();
+      updateGridMetadata(activeFilter, matchingCards);
+
+      // Update ambient glow to match newly spotlighted project
+      const nextIdx = parseInt(spotlightCard.getAttribute('data-project-idx') || '0', 10);
+      updateAmbientGlow(Number.isNaN(nextIdx) ? 0 : nextIdx);
+
+      // Clean any lingering hover tilt on the newly spotlighted card
+      spotlightCard.style.removeProperty('--card-tilt-x');
+      spotlightCard.style.removeProperty('--card-tilt-y');
+
+      if (!shouldAnimate) {
+        if (options.scrollIntoView) ensureSpotlightVisible(spotlightCard);
+        return;
+      }
+
+      // Force single layout read (LAST) after reorder
+      const animations = [];
+      const finishClassCleanup = (card, cls) => (anim) => {
+        const cleanup = () => {
+          card.classList.remove(cls);
+        };
+        anim.addEventListener('finish', cleanup, { once: true });
+        anim.addEventListener('cancel', cleanup, { once: true });
+      };
+
+      matchingCards.forEach(card => {
+        const lastCardRect = card.getBoundingClientRect();
+        const firstCardRect = firstCardRects.get(card);
+        const laptop = card.querySelector('.laptop-mockup');
+        const img = card.querySelector('.laptop-screen .project-flow-img');
+
+        if (!wasVisible.has(card) || !firstCardRect) {
+          // Newly revealed card after filter change
+          card.classList.add('is-flip-entering');
+          const enterAnim = card.animate(
+            [
+              { opacity: 0, transform: 'translate3d(0, 14px, 0) scale(0.97)' },
+              { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+            ],
+            { duration: 440, easing: SPOTLIGHT_SPRING_EASE, fill: 'both' }
+          );
+          finishClassCleanup(card, 'is-flip-entering')(enterAnim);
+          animations.push(enterAnim);
+          return;
+        }
+
+        const firstCenterX = firstCardRect.left + firstCardRect.width / 2;
+        const firstCenterY = firstCardRect.top + firstCardRect.height / 2;
+        const lastCenterX = lastCardRect.left + lastCardRect.width / 2;
+        const lastCenterY = lastCardRect.top + lastCardRect.height / 2;
+        const dx = firstCenterX - lastCenterX;
+        const dy = firstCenterY - lastCenterY;
+
+        if (card === spotlightCard && card !== prevSpotlight) {
+          // Newly promoted horizontal spotlight card (centered inside its frame, zero clipping!)
+          card.classList.add('is-flip-entering');
+          const cardAnim = card.animate(
+            [
+              { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.96)`, opacity: 0.9 },
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+            ],
+            { duration: SPOTLIGHT_CARD_DURATION, easing: SPOTLIGHT_SPRING_EASE }
+          );
+          finishClassCleanup(card, 'is-flip-entering')(cardAnim);
+          animations.push(cardAnim);
+
+          // Centered laptop scale-up (never leaves its canvas bezel)
+          if (laptop) {
+            const laptopAnim = laptop.animate(
+              [
+                { transformOrigin: 'center center', transform: 'scale(0.84)', opacity: 0.92 },
+                { transformOrigin: 'center center', transform: 'scale(1)', opacity: 1 }
+              ],
+              { duration: SPOTLIGHT_LAPTOP_DURATION, easing: SPOTLIGHT_SPRING_EASE }
+            );
+            animations.push(laptopAnim);
+          }
+
+          if (img) {
+            const imgAnim = img.animate(
+              [
+                { filter: 'brightness(0.92)' },
+                { filter: 'brightness(1)' }
+              ],
+              { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            );
+            animations.push(imgAnim);
+          }
+        } else if (card === prevSpotlight && prevSpotlight !== spotlightCard) {
+          // Outgoing featured card smoothly returning into the grid
+          card.classList.add('is-flip-leaving');
+          const outAnim = card.animate(
+            [
+              { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(1.02)`, opacity: 0.96 },
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+            ],
+            { duration: 500, easing: SPOTLIGHT_SPRING_EASE }
+          );
+          finishClassCleanup(card, 'is-flip-leaving')(outAnim);
+          animations.push(outAnim);
+
+          if (laptop) {
+            const laptopAnim = laptop.animate(
+              [
+                { transformOrigin: 'center center', transform: 'scale(1.08)', opacity: 0.96 },
+                { transformOrigin: 'center center', transform: 'scale(1)', opacity: 1 }
+              ],
+              { duration: 500, easing: SPOTLIGHT_SPRING_EASE }
+            );
+            animations.push(laptopAnim);
+          }
+        } else if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          // Remaining grid cards smoothly sliding to close the gap
+          card.classList.add('is-flip-shifting');
+          const shiftAnim = card.animate(
+            [
+              { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+              { transform: 'translate3d(0, 0, 0)' }
+            ],
+            { duration: SPOTLIGHT_SHIFT_DURATION, easing: SPOTLIGHT_SPRING_EASE }
+          );
+          finishClassCleanup(card, 'is-flip-shifting')(shiftAnim);
+          animations.push(shiftAnim);
+        }
+      });
+
+      activeFlipAnimations = animations;
+
+      if (options.scrollIntoView) ensureSpotlightVisible(spotlightCard);
+      playSyntheticClick(580, 0.05, 'triangle');
+    }
+
+    function ensureSpotlightVisible(card) {
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      if (rect.top < 78) {
+        const targetY = Math.max(0, window.scrollY + rect.top - 92);
+        if (lenis) {
+          lenis.scrollTo(targetY, { duration: 0.65 });
+        } else {
+          window.scrollTo({ top: targetY, behavior: workReducedMotion ? 'auto' : 'smooth' });
+        }
+      }
+    }
+
+    // Initialize badges, default spotlight metadata, and click/keyboard handlers
+    projectOrder.forEach(card => {
+      const title = card.querySelector('.project-title-large')?.textContent.trim();
+      if (!card.querySelector('.project-selected-indicator')) {
+        const indicator = document.createElement('span');
+        indicator.className = 'project-selected-indicator';
+        indicator.setAttribute('aria-hidden', 'true');
+        indicator.textContent = 'SPOTLIGHT';
+        const badges = card.querySelector('.project-meta-badges');
+        if (badges) badges.appendChild(indicator);
+      }
+
+      card.tabIndex = 0;
+      if (title) card.setAttribute('aria-label', `Spotlight project: ${title}`);
+
+      card.addEventListener('click', event => {
+        if (!(event.target instanceof Element) || event.target.closest(projectActionSelector)) return;
+        if (card === spotlightCard) return;
+        setSpotlightProject(card, { scrollIntoView: true });
+      });
+
+      card.addEventListener('keydown', event => {
+        if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        if (card === spotlightCard) return;
+        setSpotlightProject(card, { scrollIntoView: true });
+      });
+    });
+
+    // Apply initial spotlight state synchronously with zero motion
+    setSpotlightProject(spotlightCard, { filter: 'all', instant: true, force: true });
+
+    // Project category filters with smooth shared-layout spotlight update
     projectFilterPills.forEach(pill => {
       pill.addEventListener('click', () => {
-        const filter = pill.getAttribute('data-filter');
+        const filter = pill.getAttribute('data-filter') || 'all';
         projectFilterPills.forEach(p => {
           const isActive = p === pill;
           p.classList.toggle('active', isActive);
           p.setAttribute('aria-selected', isActive ? 'true' : 'false');
         });
-        let visibleCount = 0;
-        projectCards.forEach(card => {
-          const cat = card.getAttribute('data-category');
-          const match = filter === 'all' || cat === filter;
-          card.hidden = !match;
-          card.style.display = match ? '' : 'none';
-          if (match) visibleCount++;
-        });
-        if (projectShowcaseTrack) {
-          projectShowcaseTrack.classList.toggle('is-filtered', filter !== 'all' || visibleCount % 2 === 0);
-        }
+        setSpotlightProject(spotlightCard, { filter });
         playSyntheticClick(540, 0.04, 'triangle');
       });
     });
 
-    // Card Hover Spotlight & Subtle 3D Tilt
+    // Card Hover Spotlight & Subtle 3D Tilt (grid cards only)
     projectCards.forEach((card, index) => {
       card.addEventListener('mouseenter', () => {
         if (projectShowcaseTrack) projectShowcaseTrack.classList.add('has-card-hover');
@@ -1111,16 +1473,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const mouseY = e.clientY - rect.top;
         card.style.setProperty('--mouse-x', `${mouseX}px`);
         card.style.setProperty('--mouse-y', `${mouseY}px`);
-        if (window.innerWidth > 900) {
+        if (!workReducedMotion && window.innerWidth > 900 && !card.classList.contains('is-spotlight')) {
           const xPct = (mouseX / rect.width - 0.5) * 2;
           const yPct = (mouseY / rect.height - 0.5) * 2;
-          card.style.transform = `perspective(1200px) rotateX(${-yPct * 1.3}deg) rotateY(${xPct * 1.3}deg) translateY(-2px)`;
+          card.style.setProperty('--card-tilt-x', `${xPct * 1.3}deg`);
+          card.style.setProperty('--card-tilt-y', `${-yPct * 1.3}deg`);
         }
       });
       card.addEventListener('mouseleave', () => {
         if (projectShowcaseTrack) projectShowcaseTrack.classList.remove('has-card-hover');
-        card.style.transform = '';
-        updateAmbientGlow(0);
+        card.style.removeProperty('--card-tilt-x');
+        card.style.removeProperty('--card-tilt-y');
+        const activeIdx = spotlightCard ? parseInt(spotlightCard.getAttribute('data-project-idx') || '0', 10) : 0;
+        updateAmbientGlow(Number.isNaN(activeIdx) ? 0 : activeIdx);
       });
     });
 
@@ -1457,52 +1822,142 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================================================
-    // TOP READING PROGRESS LINE & SECTION SCROLL SPY
+    // UNIFIED READING PROGRESS, SCROLL-SPY, SLIDING NAV INDICATOR & PARALLAX
     // ==========================================================================
+    const siteHeaderEl = document.getElementById('siteHeader');
     const scrollProgressLine = document.getElementById('scrollProgressLine');
+    const navLinksWrap = document.getElementById('navLinks');
     const navLinks = document.querySelectorAll('.site-header .nav-link');
+    let navIndicator = navLinksWrap ? navLinksWrap.querySelector('.nav-active-indicator') : null;
+
+    if (navLinksWrap && !navIndicator) {
+      navIndicator = document.createElement('span');
+      navIndicator.className = 'nav-active-indicator';
+      navIndicator.setAttribute('aria-hidden', 'true');
+      navLinksWrap.appendChild(navIndicator);
+    }
+
+    const sectionDefs = [
+      { id: 'homeSection', el: document.getElementById('homeSection') },
+      { id: 'workSection', el: document.getElementById('workSection') },
+      { id: 'experienceSection', el: document.getElementById('experienceSection') },
+      { id: 'capabilitiesSection', el: document.getElementById('capabilitiesSection') },
+      { id: 'toolboxSection', el: document.getElementById('toolboxSection') },
+      { id: 'achievementsSection', el: document.getElementById('achievementsSection') },
+      { id: 'contactSection', el: document.getElementById('contactSection') }
+    ];
+
+    let lastActiveSectionId = '';
+    let spyTicking = false;
+
+    function updateNavIndicator(activeLink) {
+      if (!navIndicator || !navLinksWrap || !activeLink) return;
+      if (window.innerWidth <= 900 || !activeLink.offsetWidth) {
+        navIndicator.style.opacity = '0';
+        return;
+      }
+      const x = activeLink.offsetLeft;
+      const w = activeLink.offsetWidth;
+      navIndicator.style.opacity = '1';
+      navIndicator.style.width = `${w}px`;
+      navIndicator.style.transform = `translate3d(${x}px, 0, 0)`;
+    }
+
+    function applyActiveNav(targetId) {
+      if (targetId === lastActiveSectionId) return;
+      lastActiveSectionId = targetId;
+      let activeLink = null;
+      navLinks.forEach(link => {
+        const isMatch = link.getAttribute('data-target') === targetId;
+        link.classList.toggle('active', isMatch);
+        if (isMatch) activeLink = link;
+      });
+      if (activeLink) updateNavIndicator(activeLink);
+    }
 
     function updateScrollSpy() {
       const scrollTop = window.scrollY || document.documentElement.scrollTop;
       const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
+      const ratio = scrollHeight > 0 ? Math.min(1, Math.max(0, scrollTop / scrollHeight)) : 0;
 
       if (scrollProgressLine) {
-        scrollProgressLine.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+        scrollProgressLine.style.transform = `scaleX(${ratio.toFixed(4)})`;
       }
 
-      // Nav link active detection based on section positions
-      const sectionDefs = [
-        { id: 'homeSection', el: document.getElementById('homeSection') },
-        { id: 'workSection', el: document.getElementById('workSection') },
-        { id: 'experienceSection', el: document.getElementById('experienceSection') },
-        { id: 'capabilitiesSection', el: document.getElementById('capabilitiesSection') },
-        { id: 'toolboxSection', el: document.getElementById('toolboxSection') },
-        { id: 'achievementsSection', el: document.getElementById('achievementsSection') },
-        { id: 'contactSection', el: document.getElementById('contactSection') }
-      ];
+      if (siteHeaderEl) {
+        siteHeaderEl.classList.toggle('is-scrolled', scrollTop > 36);
+      }
 
+      const probeY = window.innerHeight * 0.38;
       let currentId = 'homeSection';
-      sectionDefs.forEach(sec => {
-        if (sec.el) {
-          const rect = sec.el.getBoundingClientRect();
-          if (rect.top <= window.innerHeight * 0.45) {
-            currentId = sec.id;
-          }
+      for (let i = 0; i < sectionDefs.length; i++) {
+        const sec = sectionDefs[i];
+        if (!sec.el) continue;
+        const rect = sec.el.getBoundingClientRect();
+        if (rect.top <= probeY) {
+          currentId = sec.id;
         }
-      });
-
-      navLinks.forEach(link => {
-        if (link.getAttribute('data-target') === currentId) {
-          link.classList.add('active');
-        } else {
-          link.classList.remove('active');
-        }
-      });
+      }
+      applyActiveNav(currentId);
     }
 
-    window.addEventListener('scroll', updateScrollSpy, { passive: true });
+    const onScrollSpy = () => {
+      if (spyTicking) return;
+      spyTicking = true;
+      requestAnimationFrame(() => {
+        updateScrollSpy();
+        spyTicking = false;
+      });
+    };
+
+    window.addEventListener('scroll', onScrollSpy, { passive: true });
+    if (lenis) lenis.on('scroll', onScrollSpy);
+    window.addEventListener('resize', () => {
+      const activeLink = document.querySelector('.site-header .nav-link.active');
+      if (activeLink) updateNavIndicator(activeLink);
+    }, { passive: true });
+
+    // Sync sliding indicator on manual nav link clicks
+    navLinks.forEach(link => {
+      link.addEventListener('click', () => {
+        const tid = link.getAttribute('data-target');
+        if (tid) applyActiveNav(tid);
+      });
+    });
+
     updateScrollSpy();
+    requestAnimationFrame(() => {
+      const activeLink = document.querySelector('.site-header .nav-link.active');
+      if (activeLink) updateNavIndicator(activeLink);
+    });
+
+    // Subtle GPU-only parallax on decorative section corner arcs
+    if (!globalReducedMotion) {
+      const arcParallaxItems = [
+        { sel: '.cap-bg-arc--tr', trigger: '#capabilitiesSection', y: -22 },
+        { sel: '.cap-bg-arc--bl', trigger: '#capabilitiesSection', y: 18 },
+        { sel: '.tb-bg-arc--tr', trigger: '#toolboxSection', y: -20 },
+        { sel: '.tb-bg-arc--bl', trigger: '#toolboxSection', y: 16 }
+      ];
+      arcParallaxItems.forEach(({ sel, trigger, y }) => {
+        const el = document.querySelector(sel);
+        if (!el) return;
+        gsap.fromTo(el,
+          { y: -y },
+          {
+            y,
+            ease: 'none',
+            scrollTrigger: {
+              trigger,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.9,
+              invalidateOnRefresh: true
+            }
+          }
+        );
+      });
+    }
 
     // ========================================================================
     // Section 05: TOOLBOX // High-Precision Neo-Cyber Ecosystem Controller
@@ -1828,166 +2283,78 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // 7. One-time center-out reveal for the responsive stack grid
+    // 7. Smooth staggered fade-up reveal for the Toolbox section
     const toolboxStage = document.getElementById('toolboxStackStage');
-    const toolboxNetworkSvg = toolboxStage && toolboxStage.querySelector('.tb-network-lines');
-    const toolboxNetworkCore = toolboxStage && toolboxStage.querySelector('.tb-network-core');
-    const toolboxNetworkDot = toolboxStage && toolboxStage.querySelector('.tb-core-dot');
-    const toolboxNetworkGlyph = toolboxStage && toolboxStage.querySelector('.tb-core-glyph');
-    const toolboxNetworkLines = toolboxStage ? toolboxStage.querySelectorAll('[data-network-line]') : [];
     const toolboxCategoryCards = toolboxStage ? toolboxStage.querySelectorAll('[data-category-card]') : [];
     const toolboxReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function updateToolboxNetwork() {
-      if (!toolboxStage || !toolboxNetworkSvg) return;
-
-      const stageRect = toolboxStage.getBoundingClientRect();
-      const centerX = stageRect.width / 2;
-      const centerY = stageRect.height / 2;
-      toolboxNetworkSvg.setAttribute('viewBox', `0 0 ${stageRect.width} ${stageRect.height}`);
-
-      toolboxCategoryCards.forEach((card, index) => {
-        const line = toolboxNetworkLines[index];
-        if (!line) return;
-
-        const cardRect = card.getBoundingClientRect();
-        line.setAttribute('x1', centerX);
-        line.setAttribute('y1', centerY);
-        line.setAttribute('x2', cardRect.left - stageRect.left + cardRect.width / 2);
-        line.setAttribute('y2', cardRect.top - stageRect.top + cardRect.height / 2);
-        line.setAttribute('pathLength', '1');
-      });
-    }
-
-    if (toolboxStage && toolboxCategoryCards.length > 0) {
-      updateToolboxNetwork();
-
+    if (toolboxSection && toolboxCategoryCards.length > 0) {
       if (toolboxReducedMotion || typeof gsap === 'undefined' || typeof ScrollTrigger === 'undefined') {
-        if (toolboxHeaderLine) toolboxHeaderLine.style.width = '100%';
+        if (toolboxHeaderLine) gsap && gsap.set ? gsap.set(toolboxHeaderLine, { scaleX: 1 }) : (toolboxHeaderLine.style.transform = 'scaleX(1)');
       } else {
-        let toolboxTriggered = false;
-        const refreshToolboxNetwork = () => {
-          if (!toolboxTriggered) updateToolboxNetwork();
-        };
+        const tbHeadline = toolboxSection.querySelector('.toolbox-headline');
+        const tbSubheadline = toolboxSection.querySelector('.toolbox-subheadline');
+        const tbRect = toolboxSection.getBoundingClientRect();
+        const tbAlreadyPassed = tbRect.top < window.innerHeight * 0.25;
 
-        toolboxSection.classList.add('toolbox-motion-enabled');
-        window.addEventListener('resize', refreshToolboxNetwork, { passive: true });
-
-        ScrollTrigger.create({
-          trigger: toolboxStage,
-          start: 'top 72%',
-          once: true,
-          onEnter: () => {
-            toolboxTriggered = true;
-            window.removeEventListener('resize', refreshToolboxNetwork);
-            updateToolboxNetwork();
-
-            const stageRect = toolboxStage.getBoundingClientRect();
-            const centerX = stageRect.width / 2;
-            const centerY = stageRect.height / 2;
-            const timeline = gsap.timeline({
-              onComplete: () => toolboxSection.classList.add('toolbox-motion-complete')
+        if (!tbAlreadyPassed) {
+          const finishToolboxReveal = () => {
+            gsap.set([tbHeadline, tbSubheadline, ...toolboxCategoryCards].filter(Boolean), {
+              clearProps: 'transform,opacity,visibility'
             });
+            if (toolboxHeaderLine) gsap.set(toolboxHeaderLine, { scaleX: 1, transformOrigin: 'left center' });
+          };
 
-            if (toolboxHeaderLine) {
-              timeline.to(toolboxHeaderLine, {
-                width: '100%',
-                duration: 0.8,
-                ease: 'power2.inOut'
-              });
-            }
+          const tbTl = gsap.timeline({
+            scrollTrigger: {
+              trigger: toolboxSection,
+              start: 'top 84%',
+              once: true
+            },
+            onComplete: finishToolboxReveal
+          });
 
-            timeline.to(toolboxNetworkDot, {
-              scale: 0,
-              opacity: 0,
-              duration: 0.2,
-              ease: 'power2.in'
-            }, 0.05);
-            timeline.to(toolboxNetworkGlyph, {
-              scale: 1,
-              opacity: 1,
-              duration: 0.38,
-              ease: 'power2.out'
-            }, 0.14);
-            timeline.to(toolboxNetworkLines, {
-              strokeDashoffset: 0,
-              duration: 0.72,
-              stagger: 0.045,
-              ease: 'power2.out'
-            }, 0.25);
-
-            toolboxCategoryCards.forEach((card, index) => {
-              const cardRect = card.getBoundingClientRect();
-              const deltaX = centerX - (cardRect.left - stageRect.left + cardRect.width / 2);
-              const deltaY = centerY - (cardRect.top - stageRect.top + cardRect.height / 2);
-              const revealAt = 0.52 + index * 0.1;
-              const icon = card.querySelector('.tb-cat-icon');
-              const heading = card.querySelector('.tb-cat-head');
-              const badges = card.querySelectorAll('.tb-skill');
-
-              timeline.fromTo(card, {
-                x: deltaX,
-                y: deltaY,
-                scaleX: index === toolboxCategoryCards.length - 1 ? 0.88 : 0.94,
-                scaleY: 0.94,
-                opacity: 0,
-                transformOrigin: 'center center'
-              }, {
-                x: 0,
-                y: 0,
-                scaleX: 1,
-                scaleY: 1,
-                opacity: 1,
-                duration: 0.78,
-                ease: 'power3.out'
-              }, revealAt);
-
-              timeline.fromTo(icon, {
-                scale: 0.72,
-                opacity: 0
-              }, {
-                scale: 1,
-                opacity: 1,
-                duration: 0.42,
-                ease: 'power2.out'
-              }, revealAt + 0.19);
-
-              timeline.fromTo(heading, {
-                y: 8,
-                opacity: 0
-              }, {
-                y: 0,
-                opacity: 1,
-                duration: 0.38,
-                ease: 'power2.out'
-              }, revealAt + 0.24);
-
-              timeline.fromTo(badges, {
-                y: 7,
-                scale: 0.96,
-                opacity: 0
-              }, {
-                y: 0,
-                scale: 1,
-                opacity: 1,
-                duration: 0.36,
-                stagger: 0.035,
-                ease: 'power2.out'
-              }, revealAt + 0.34);
-            });
-
-            timeline.to(toolboxNetworkCore, {
-              opacity: 0,
-              duration: 0.28,
-              ease: 'power2.out'
-            }, 2.35);
-            timeline.to(toolboxNetworkLines, {
-              opacity: 0,
-              duration: 0.42,
-              ease: 'power2.out'
-            }, 2.28);
+          if (toolboxHeaderLine) {
+            tbTl.fromTo(toolboxHeaderLine,
+              { scaleX: 0, transformOrigin: 'left center' },
+              { scaleX: 1, duration: 0.72, ease: 'power2.inOut' },
+              0
+            );
           }
-        });
+
+          if (tbHeadline) {
+            tbTl.from(tbHeadline, {
+              y: 16,
+              opacity: 0,
+              duration: 0.48,
+              ease: 'power3.out'
+            }, 0.05);
+          }
+
+          if (tbSubheadline) {
+            tbTl.from(tbSubheadline, {
+              y: 12,
+              opacity: 0,
+              duration: 0.44,
+              ease: 'power3.out'
+            }, 0.1);
+          }
+
+          tbTl.from(toolboxCategoryCards, {
+            y: 22,
+            opacity: 0,
+            duration: 0.52,
+            stagger: 0.065,
+            ease: 'power3.out'
+          }, 0.14);
+
+          ScrollTrigger.create({
+            trigger: toolboxSection,
+            start: 'top 20%',
+            once: true,
+            onEnter: finishToolboxReveal
+          });
+        }
       }
     }
 
@@ -2206,162 +2573,115 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ========================================================================
-    // Section 06: Certifications Horizontal Rail Controller
+    // Section 06: Certifications 2x2 Showcase Staggered Entrance
     // ========================================================================
+    const certificationsContainer = document.getElementById('certificationsContainer');
     const certificationsGrid = document.getElementById('certificationsGrid');
-    const certsPrevBtn = document.getElementById('certsPrevBtn');
-    const certsNextBtn = document.getElementById('certsNextBtn');
-    const certsRailPrevBtn = document.getElementById('certsRailPrevBtn');
-    const certsRailNextBtn = document.getElementById('certsRailNextBtn');
-    const certsCurrentIndex = document.getElementById('certsCurrentIndex');
-    const certsProgressFill = document.getElementById('certsProgressFill');
 
-    if (certificationsGrid) {
+    if (certificationsContainer && certificationsGrid) {
       const certCards = Array.from(certificationsGrid.querySelectorAll('.cert-pdf-card'));
-      let activeCertIdx = 0;
+      const certsHeaderLineEl = document.getElementById('certsHeaderLine');
+      const certsHeadlineEl = certificationsContainer.querySelector('.certs-headline');
+      const certsSubtitleEl = certificationsContainer.querySelector('.certs-subtitle');
+      const certsReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      function updateActiveCertState(idx, shouldScroll = false) {
-        if (idx < 0 || idx >= certCards.length) return;
-        activeCertIdx = idx;
+      if (!certsReducedMotion && typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
+        const rect = certificationsContainer.getBoundingClientRect();
+        if (rect.top >= window.innerHeight * 0.25) {
+          const finishCertsReveal = () => {
+            gsap.set([certsHeadlineEl, certsSubtitleEl, ...certCards].filter(Boolean), {
+              clearProps: 'transform,opacity,visibility'
+            });
+            if (certsHeaderLineEl) gsap.set(certsHeaderLineEl, { scaleX: 1, transformOrigin: 'left center' });
+          };
 
-        certCards.forEach((c, i) => {
-          c.classList.toggle('active', i === idx);
-        });
+          const certsTl = gsap.timeline({
+            scrollTrigger: {
+              trigger: certificationsContainer,
+              start: 'top 86%',
+              once: true
+            },
+            onComplete: finishCertsReveal
+          });
 
-        if (certsCurrentIndex) {
-          certsCurrentIndex.textContent = `0${idx + 1}`;
-        }
-
-        if (certsProgressFill) {
-          const pct = ((idx + 1) / certCards.length) * 100;
-          certsProgressFill.style.width = `${pct}%`;
-        }
-
-        if (shouldScroll) {
-          const targetCard = certCards[idx];
-          if (targetCard) {
-            targetCard.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+          if (certsHeaderLineEl) {
+            certsTl.fromTo(certsHeaderLineEl,
+              { scaleX: 0, transformOrigin: 'left center' },
+              { scaleX: 1, duration: 0.72, ease: 'power2.inOut' },
+              0
+            );
           }
+
+          if (certsHeadlineEl) {
+            certsTl.from(certsHeadlineEl, {
+              y: 16,
+              opacity: 0,
+              duration: 0.48,
+              ease: 'power3.out'
+            }, 0.05);
+          }
+
+          if (certsSubtitleEl) {
+            certsTl.from(certsSubtitleEl, {
+              y: 12,
+              opacity: 0,
+              duration: 0.44,
+              ease: 'power3.out'
+            }, 0.1);
+          }
+
+          certsTl.from(certCards, {
+            y: 22,
+            opacity: 0,
+            duration: 0.54,
+            stagger: 0.08,
+            ease: 'power3.out'
+          }, 0.16);
+
+          ScrollTrigger.create({
+            trigger: certificationsContainer,
+            start: 'top 20%',
+            once: true,
+            onEnter: finishCertsReveal
+          });
         }
       }
-
-      // Prev / Next button navigation
-      const handleCertPrev = () => {
-        const nextIdx = (activeCertIdx - 1 + certCards.length) % certCards.length;
-        updateActiveCertState(nextIdx, true);
-        playSyntheticClick(420, 0.04, 'sine');
-      };
-
-      const handleCertNext = () => {
-        const nextIdx = (activeCertIdx + 1) % certCards.length;
-        updateActiveCertState(nextIdx, true);
-        playSyntheticClick(540, 0.04, 'sine');
-      };
-
-      if (certsPrevBtn) certsPrevBtn.addEventListener('click', handleCertPrev);
-      if (certsNextBtn) certsNextBtn.addEventListener('click', handleCertNext);
-      if (certsRailPrevBtn) certsRailPrevBtn.addEventListener('click', handleCertPrev);
-      if (certsRailNextBtn) certsRailNextBtn.addEventListener('click', handleCertNext);
-
-      // Card hover/click updates active state
-      certCards.forEach((card, i) => {
-        card.addEventListener('mouseenter', () => updateActiveCertState(i, false));
-        card.addEventListener('click', (e) => {
-          if (!e.target.closest('button, a')) {
-            updateActiveCertState(i, false);
-          }
-        });
-      });
-
-      // Mouse wheel horizontal translation on certificates rail when scrollable
-      certificationsGrid.addEventListener('wheel', (e) => {
-        if (certificationsGrid.scrollWidth > certificationsGrid.clientWidth) {
-          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-            e.preventDefault();
-            certificationsGrid.scrollLeft += e.deltaY * 0.9;
-          }
-        }
-      }, { passive: false });
-
-      // Drag to scroll on smaller screens
-      let isCertDown = false;
-      let startCertX = 0;
-      let certScrollStart = 0;
-
-      certificationsGrid.addEventListener('mousedown', (e) => {
-        if (e.target.closest('button, a')) return;
-        isCertDown = true;
-        certificationsGrid.style.cursor = 'grabbing';
-        startCertX = e.pageX - certificationsGrid.offsetLeft;
-        certScrollStart = certificationsGrid.scrollLeft;
-      });
-
-      window.addEventListener('mouseup', () => {
-        if (isCertDown) {
-          isCertDown = false;
-          if (certificationsGrid) certificationsGrid.style.cursor = '';
-        }
-      });
-
-      certificationsGrid.addEventListener('mousemove', (e) => {
-        if (!isCertDown) return;
-        e.preventDefault();
-        const x = e.pageX - certificationsGrid.offsetLeft;
-        const walk = (x - startCertX) * 1.5;
-        certificationsGrid.scrollLeft = certScrollStart - walk;
-      });
-
-      // Update index badge on scroll when scrollable
-      certificationsGrid.addEventListener('scroll', () => {
-        const scrollLeft = certificationsGrid.scrollLeft;
-        let closestIdx = 0;
-        let minDiff = Infinity;
-        certCards.forEach((c, i) => {
-          const diff = Math.abs(c.offsetLeft - certificationsGrid.offsetLeft - scrollLeft);
-          if (diff < minDiff) {
-            minDiff = diff;
-            closestIdx = i;
-          }
-        });
-        if (closestIdx !== activeCertIdx) {
-          updateActiveCertState(closestIdx, false);
-        }
-      }, { passive: true });
     }
 
     // ========================================================================
     // Authentic PDF Certificate Viewer System
+    // Order matches the 2x2 Certifications grid (01–04)
     // ========================================================================
     const pdfCertificates = [
       {
         id: 1,
-        title: "NPTEL – Machine Learning (Elite Credential)",
-        issuer: "IIT Kharagpur / Swayam (Ministry of Education)",
-        pdfPath: "assets/certificates/NPTEL_Machine_Learning.pdf",
-        fileName: "NPTEL_Machine_Learning.pdf"
-      },
-      {
-        id: 2,
-        title: "Postman – API Fundamentals Student Expert",
-        issuer: "Postman Official Student Expert",
-        pdfPath: "assets/certificates/Postman_Challenge.pdf",
-        fileName: "Postman_Challenge.pdf"
-      },
-      {
-        id: 3,
         title: "HackerRank – Python & Problem Solving",
         issuer: "HackerRank Official Assessment",
         pdfPath: "assets/certificates/python basic hackerrank.pdf",
-        fileName: "python basic hackerrank.pdf"
+        fileName: "python_basic_hackerrank.pdf"
       },
       {
-        id: 4,
+        id: 2,
         type: "image",
-        title: "Vishlesan i-Hub IIT Patna & Masai – AI/ML Certification",
+        title: "Vishlesan i-Hub IIT Patna & Masai – AI & ML",
         issuer: "Certificate Program in AI & ML (Jan 26 – Aug 26)",
         pdfPath: "assets/certificates/IIT_Patna_AI_ML_Certificate.webp",
         downloadPath: "assets/certificates/IIT_Patna_AI_ML_Certificate.png",
         fileName: "IIT_Patna_AI_ML_Certificate.png"
+      },
+      {
+        id: 3,
+        title: "NPTEL – Machine Learning (Elite Credential)",
+        issuer: "IIT Kharagpur & Swayam (Ministry of Education)",
+        pdfPath: "assets/certificates/NPTEL_Machine_Learning.pdf",
+        fileName: "NPTEL_Machine_Learning.pdf"
+      },
+      {
+        id: 4,
+        title: "Postman – API Fundamentals Student Expert",
+        issuer: "Postman Official Student Expert",
+        pdfPath: "assets/certificates/Postman_Challenge.pdf",
+        fileName: "Postman_Challenge.pdf"
       }
     ];
 
@@ -2754,7 +3074,19 @@ document.addEventListener('DOMContentLoaded', () => {
           }, 7000);
         } catch (err) {
           console.error("Email transmission failed:", err);
-          showFeedback("TRANSMISSION FAILED // PLEASE TRY AGAIN OR EMAIL SNEHA.AMBALLA0804@GMAIL.COM DIRECTLY", "error");
+          showFeedback("EMAIL SERVICE UNAVAILABLE // ", "error");
+          if (formFeedbackNotice) {
+            const recipient = new URL(portfolioContactForm.action).pathname.substring(1);
+            const mailtoParams = new URLSearchParams({
+              subject: `Portfolio Message from ${nameVal}: ${subjectVal}`,
+              body: `From: ${nameVal} <${emailVal}>\n\n${messageVal}`
+            });
+            const fallbackLink = document.createElement('a');
+            fallbackLink.href = `mailto:${recipient}?${mailtoParams.toString()}`;
+            fallbackLink.textContent = "OPEN YOUR EMAIL APP TO SEND THIS MESSAGE";
+            fallbackLink.className = "form-email-fallback";
+            formFeedbackNotice.append(fallbackLink);
+          }
         } finally {
           contactSubmitBtn.disabled = false;
           contactSubmitBtn.style.opacity = '1';
