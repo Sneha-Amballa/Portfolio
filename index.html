@@ -2682,13 +2682,16 @@
             <span class="form-idx-mono">DIRECT INQUIRY</span>
           </div>
 
-          <form class="portfolio-form" id="portfolioContactForm" action="https://formsubmit.co/sneha.amballa0804@gmail.com" method="POST">
-            <!-- FormSubmit Configuration Fields -->
-            <input type="hidden" name="_captcha" value="false" />
-            <input type="hidden" name="_template" value="table" />
-            <input type="hidden" name="_subject" id="hiddenFormSubject" value="New Portfolio Message (Sneha Amballa Portfolio)" />
-            <input type="hidden" name="_replyto" id="hiddenReplyTo" value="" />
-            <input type="text" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
+          <form class="portfolio-form" id="portfolioContactForm"
+            action="https://api.web3forms.com/submit"
+            method="POST"
+            data-provider="web3forms"
+            data-recipient-email="sneha.amballa0804@gmail.com">
+            <!-- Web3Forms Public Client Key (paste your key once in value below; never use private SMTP/secret keys) -->
+            <input type="hidden" name="access_key" id="web3formsAccessKey" value="6c8c54d2-6190-4620-88bd-c624ed199c29" />
+            <input type="hidden" name="from_name" value="Sneha Amballa Portfolio" />
+            <input type="hidden" name="subject" id="hiddenFormSubject" value="New Portfolio Message (Sneha Amballa Portfolio)" />
+            <input type="checkbox" name="botcheck" style="display:none" tabindex="-1" autocomplete="off" />
 
             <!-- Row 1: Split Name & Email -->
             <div class="form-row form-row-split">
@@ -2910,7 +2913,7 @@
   <script src="js/capabilities-3d.js?v=2027-01-02.1"></script>
   <script src="js/toolbox-3d.js?v=2027-01-02.3"></script>
   <script src="js/contact-globe.js?v=2027-01-02.4"></script>
-  <script src="js/script.js?v=2027-01-02.20"></script>
+  <script src="js/script.js?v=2027-01-02.22"></script>
 </body>
 
 </html>

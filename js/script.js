@@ -3056,13 +3056,18 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
-    // Contact Form Interactive Submission via FormSubmit delivery service
+    // Contact Form Interactive Submission (Web3Forms / Formspree / custom JSON endpoint with clean mailto fallback)
     const portfolioContactForm = document.getElementById('portfolioContactForm');
     const contactSubmitBtn = document.getElementById('contactSubmitBtn');
     const formFeedbackNotice = document.getElementById('formFeedbackNotice');
     let feedbackClearTimeout = null;
 
     if (portfolioContactForm && contactSubmitBtn) {
+      const recipientEmail = (
+        portfolioContactForm.dataset.recipientEmail ||
+        'sneha.amballa0804@gmail.com'
+      ).trim();
+
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       const formFields = [
         {
@@ -3110,6 +3115,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       });
 
+      function buildMailtoLink(nameVal, emailVal, subjectVal, messageVal) {
+        const mailtoParams = new URLSearchParams({
+          subject: `Portfolio Message from ${nameVal}: ${subjectVal}`,
+          body: `From: ${nameVal} <${emailVal}>\n\n${messageVal}`
+        });
+        const fallbackLink = document.createElement('a');
+        fallbackLink.href = `mailto:${recipientEmail}?${mailtoParams.toString()}`;
+        fallbackLink.textContent = 'OPEN YOUR EMAIL APP TO SEND THIS MESSAGE';
+        fallbackLink.className = 'form-email-fallback';
+        return fallbackLink;
+      }
+
       portfolioContactForm.addEventListener('submit', async (e) => {
         e.preventDefault();
 
@@ -3117,8 +3134,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const emailInput = document.getElementById('contactEmail');
         const subjectInput = document.getElementById('contactSubject');
         const messageInput = document.getElementById('contactMessage');
-        const hiddenReplyTo = document.getElementById('hiddenReplyTo');
         const hiddenFormSubject = document.getElementById('hiddenFormSubject');
+        const accessKeyInput = document.getElementById('web3formsAccessKey');
+        const botcheckInput = portfolioContactForm.querySelector('input[name="botcheck"]');
 
         const nameVal = nameInput ? nameInput.value.trim() : '';
         const emailVal = emailInput ? emailInput.value.trim() : '';
@@ -3132,7 +3150,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (formFeedbackNotice) {
             formFeedbackNotice.textContent = msg;
-            formFeedbackNotice.className = type ? `form-feedback-notice ${type}` : "form-feedback-notice";
+            formFeedbackNotice.className = type ? `form-feedback-notice ${type}` : 'form-feedback-notice';
           }
           if (type === 'error' && typeof playSyntheticClick === 'function') {
             playSyntheticClick(280, 0.08, 'sawtooth');
@@ -3146,8 +3164,32 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!ok && !firstInvalid) firstInvalid = field.input;
         });
         if (firstInvalid) {
-          showFeedback("PLEASE FIX THE HIGHLIGHTED FIELDS ABOVE.", "error");
+          showFeedback('PLEASE FIX THE HIGHLIGHTED FIELDS ABOVE.', 'error');
           firstInvalid.focus();
+          return;
+        }
+
+        // Honeypot check (bot silently succeeds without network request)
+        if (botcheckInput && botcheckInput.checked) {
+          portfolioContactForm.reset();
+          showFeedback('✓ MESSAGE SENT // SNEHA WILL RESPOND SHORTLY', 'success');
+          return;
+        }
+
+        const actionUrl = (portfolioContactForm.getAttribute('action') || '').trim();
+        const isWeb3Forms = actionUrl.includes('api.web3forms.com');
+        const isFormspree = actionUrl.includes('formspree.io');
+        const isFormSubmit = actionUrl.includes('formsubmit.co');
+        const accessKey = (
+          accessKeyInput ? accessKeyInput.value : ''
+        ).trim();
+
+        // Require a configured Web3Forms access key before calling the API
+        if (!actionUrl || (isWeb3Forms && !accessKey)) {
+          showFeedback('CONTACT FORM SETUP PENDING: ADD YOUR WEB3FORMS ACCESS KEY // ', 'error');
+          if (formFeedbackNotice) {
+            formFeedbackNotice.append(buildMailtoLink(nameVal, emailVal, subjectVal, messageVal));
+          }
           return;
         }
 
@@ -3155,36 +3197,68 @@ document.addEventListener('DOMContentLoaded', () => {
         contactSubmitBtn.disabled = true;
         contactSubmitBtn.style.opacity = '0.75';
         const originalBtnHtml = contactSubmitBtn.innerHTML;
-        contactSubmitBtn.innerHTML = `<span>Transmitting Message...</span>`;
-        showFeedback("TRANSMITTING TO SNEHA...", "");
+        contactSubmitBtn.innerHTML = '<span>Transmitting Message...</span>';
+        showFeedback('TRANSMITTING TO SNEHA...', '');
         if (typeof playSyntheticClick === 'function') {
           playSyntheticClick(600, 0.05, 'sine');
         }
 
-        if (hiddenReplyTo) hiddenReplyTo.value = emailVal;
-        if (hiddenFormSubject) hiddenFormSubject.value = `Portfolio Message from ${nameVal}: ${subjectVal}`;
+        const fullSubject = `New Portfolio Message from ${nameVal}: ${subjectVal}`;
+        if (hiddenFormSubject) hiddenFormSubject.value = fullSubject;
 
-        const formData = new FormData(portfolioContactForm);
-        formData.set('_replyto', emailVal);
-        formData.set('_subject', `New Portfolio Message from ${nameVal}: ${subjectVal}`);
-        formData.set('subject', `[Portfolio Inquiry] ${subjectVal}`);
+        let submissionHref = actionUrl;
+        let payload;
 
-        const payload = {};
-        formData.forEach((value, key) => {
-          if (typeof value === 'string') payload[key] = value;
-        });
+        if (isWeb3Forms) {
+          payload = {
+            access_key: accessKey,
+            name: nameVal,
+            email: emailVal,
+            replyto: emailVal,
+            from_name: 'Sneha Amballa Portfolio',
+            subject: fullSubject,
+            inquiry_subject: subjectVal,
+            message: messageVal,
+            botcheck: false
+          };
+        } else if (isFormSubmit) {
+          const parsed = new URL(actionUrl);
+          parsed.pathname = parsed.pathname.startsWith('/ajax/') ? parsed.pathname : `/ajax${parsed.pathname}`;
+          submissionHref = parsed.href;
+          payload = {
+            name: nameVal,
+            email: emailVal,
+            _replyto: emailVal,
+            _subject: fullSubject,
+            subject: `[Portfolio Inquiry] ${subjectVal}`,
+            message: messageVal,
+            _template: 'table',
+            _captcha: 'false'
+          };
+        } else {
+          // Formspree or any custom JSON endpoint
+          payload = {
+            name: nameVal,
+            email: emailVal,
+            _replyto: emailVal,
+            _subject: fullSubject,
+            subject: subjectVal,
+            message: messageVal
+          };
+        }
 
-        const submissionUrl = new URL(portfolioContactForm.action);
-        submissionUrl.pathname = `/ajax${submissionUrl.pathname}`;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
 
         try {
-          const response = await fetch(submissionUrl.href, {
+          const response = await fetch(submissionHref, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json'
             },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: controller ? controller.signal : undefined
           });
 
           let data = null;
@@ -3194,43 +3268,43 @@ document.addEventListener('DOMContentLoaded', () => {
             throw new Error(`Email service returned an unreadable response (HTTP ${response.status}).`);
           }
 
-          const delivered = data && (data.success === 'true' || data.success === true);
+          const delivered = isFormspree
+            ? Boolean(data && (data.ok === true || response.ok))
+            : Boolean(data && (data.success === true || data.success === 'true'));
+
           if (!response.ok || !delivered) {
             const serviceMessage = data && typeof data.message === 'string'
               ? data.message
-              : `Email service rejected the message (HTTP ${response.status}).`;
+              : (data && typeof data.error === 'string'
+                ? data.error
+                : `Email service rejected the message (HTTP ${response.status}).`);
             throw new Error(serviceMessage);
           }
 
           portfolioContactForm.reset();
-          showFeedback("✓ MESSAGE SENT // SNEHA WILL RESPOND SHORTLY", "success");
+          showFeedback('✓ MESSAGE SENT // SNEHA WILL RESPOND SHORTLY', 'success');
           if (typeof playSyntheticClick === 'function') {
             playSyntheticClick(880, 0.12, 'triangle');
             setTimeout(() => playSyntheticClick(1100, 0.15, 'sine'), 100);
           }
           feedbackClearTimeout = setTimeout(() => {
             if (formFeedbackNotice) {
-              formFeedbackNotice.textContent = "";
-              formFeedbackNotice.className = "form-feedback-notice";
+              formFeedbackNotice.textContent = '';
+              formFeedbackNotice.className = 'form-feedback-notice';
             }
             feedbackClearTimeout = null;
           }, 7000);
         } catch (err) {
-          console.error("Email transmission failed:", err);
-          showFeedback("EMAIL SERVICE UNAVAILABLE // ", "error");
+          console.error('Email transmission failed:', err);
+          const reason = err && err.name === 'AbortError'
+            ? 'EMAIL SERVICE TIMED OUT // '
+            : 'EMAIL SERVICE UNAVAILABLE // ';
+          showFeedback(reason, 'error');
           if (formFeedbackNotice) {
-            const recipient = new URL(portfolioContactForm.action).pathname.substring(1);
-            const mailtoParams = new URLSearchParams({
-              subject: `Portfolio Message from ${nameVal}: ${subjectVal}`,
-              body: `From: ${nameVal} <${emailVal}>\n\n${messageVal}`
-            });
-            const fallbackLink = document.createElement('a');
-            fallbackLink.href = `mailto:${recipient}?${mailtoParams.toString()}`;
-            fallbackLink.textContent = "OPEN YOUR EMAIL APP TO SEND THIS MESSAGE";
-            fallbackLink.className = "form-email-fallback";
-            formFeedbackNotice.append(fallbackLink);
+            formFeedbackNotice.append(buildMailtoLink(nameVal, emailVal, subjectVal, messageVal));
           }
         } finally {
+          if (timeoutId) clearTimeout(timeoutId);
           contactSubmitBtn.disabled = false;
           contactSubmitBtn.style.opacity = '1';
           contactSubmitBtn.innerHTML = originalBtnHtml;
