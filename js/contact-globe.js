@@ -923,8 +923,8 @@ class ContactMovableGlobe {
     const subLabel = this.container.querySelector('.hud-sub-label');
     if (subLabel) {
       subLabel.textContent = this.isPaused
-        ? 'ROTATION: PAUSED · DRAG OR ARROWS'
-        : 'ROTATION: ACTIVE · DRAG OR ARROWS';
+        ? 'ROTATION: PAUSED'
+        : 'ROTATION: ACTIVE';
     }
   }
 

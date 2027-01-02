@@ -16609,3 +16609,8 @@ section.is-in-view .contact-header-line,
     font-size: 0.76rem;
   }
 }
+
+/* Keep globe controls neatly right-aligned after removing drag hint */
+#contactSection .globe-action-bar {
+  justify-content: flex-end !important;
+}

@@ -93,7 +93,7 @@
       if (!readout) return;
       const lbl = CAT_LABELS[cat] || 'ALL LAYERS';
       if (cat === 'all') {
-        readout.innerHTML = `<span class="tb-readout-label">${lbl}</span><span class="tb-readout-items">Showing all ${ORBIT_TECHS.length} technologies &mdash; click a layer pill or orbiting tag to focus</span>`;
+        readout.innerHTML = `<span class="tb-readout-label">${lbl}</span><span class="tb-readout-items">${ORBIT_TECHS.length} technologies across 7 engineering layers</span>`;
       } else {
         const list = ORBIT_TECHS.filter((t) => t.cat === cat).map((t) => t.label);
         readout.innerHTML = `<span class="tb-readout-label">${lbl} (${list.length})</span><span class="tb-readout-items">${list.join(' &middot; ')}</span>`;
